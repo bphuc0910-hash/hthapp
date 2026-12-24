@@ -4,11 +4,16 @@ import { Tabs } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-const TAB_INACTIVE_COLOR = '#8C837A';
+const TAB_INACTIVE_COLOR = '#8E737D';
+
+function TabIndicator({ focused }: { focused: boolean }) {
+  if (!focused) return null;
+  return <View style={styles.activeIndicator} />;
+}
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
-  const bottomPad = Math.max(insets.bottom, 14);
+  const bottomPad = Math.max(insets.bottom, 12);
 
   return (
     <Tabs
@@ -30,24 +35,24 @@ export default function TabsLayout() {
         },
         tabBarLabelStyle: {
           fontSize: 11,
-          lineHeight: 16,
+          lineHeight: 15,
           fontWeight: '700',
           marginTop: 2,
           marginBottom: 2,
           includeFontPadding: false,
         },
         tabBarStyle: {
-          backgroundColor: THEME.surface,
+          backgroundColor: '#FFF8FA',
           borderTopWidth: 1,
           borderTopColor: THEME.border,
           height: 72 + bottomPad,
           paddingTop: 8,
           paddingBottom: bottomPad,
-          paddingHorizontal: 4,
-          elevation: 10,
+          paddingHorizontal: 6,
+          elevation: 12,
           shadowColor: THEME.shadow,
-          shadowOpacity: 0.08,
-          shadowRadius: 12,
+          shadowOpacity: 0.1,
+          shadowRadius: 16,
           shadowOffset: { width: 0, height: -4 },
         },
       }}
@@ -57,11 +62,14 @@ export default function TabsLayout() {
         options={{
           title: 'Tìm quán',
           tabBarIcon: ({ focused }) => (
-            <Ionicons
-              name={focused ? 'compass' : 'compass-outline'}
-              size={23}
-              color={focused ? THEME.primary : TAB_INACTIVE_COLOR}
-            />
+            <View style={styles.iconSlot}>
+              <Ionicons
+                name={focused ? 'compass' : 'compass-outline'}
+                size={23}
+                color={focused ? THEME.primary : TAB_INACTIVE_COLOR}
+              />
+              <TabIndicator focused={focused} />
+            </View>
           ),
         }}
       />
@@ -70,11 +78,14 @@ export default function TabsLayout() {
         options={{
           title: 'Yêu thích',
           tabBarIcon: ({ focused }) => (
-            <Ionicons
-              name={focused ? 'heart' : 'heart-outline'}
-              size={23}
-              color={focused ? THEME.primary : TAB_INACTIVE_COLOR}
-            />
+            <View style={styles.iconSlot}>
+              <Ionicons
+                name={focused ? 'heart' : 'heart-outline'}
+                size={23}
+                color={focused ? THEME.primary : TAB_INACTIVE_COLOR}
+              />
+              <TabIndicator focused={focused} />
+            </View>
           ),
         }}
       />
@@ -83,8 +94,11 @@ export default function TabsLayout() {
         options={{
           title: 'Thêm quán',
           tabBarIcon: ({ focused }) => (
-            <View style={[styles.addBtn, focused && styles.addBtnActive]}>
-              <Ionicons name="add" size={20} color="#FFFFFF" />
+            <View style={styles.iconSlot}>
+              <View style={[styles.addBtn, focused && styles.addBtnActive]}>
+                <Ionicons name="add" size={20} color="#FFFFFF" />
+              </View>
+              <TabIndicator focused={focused} />
             </View>
           ),
         }}
@@ -94,11 +108,14 @@ export default function TabsLayout() {
         options={{
           title: 'Tài khoản',
           tabBarIcon: ({ focused }) => (
-            <Ionicons
-              name={focused ? 'person' : 'person-outline'}
-              size={22}
-              color={focused ? THEME.primary : TAB_INACTIVE_COLOR}
-            />
+            <View style={styles.iconSlot}>
+              <Ionicons
+                name={focused ? 'person' : 'person-outline'}
+                size={22}
+                color={focused ? THEME.primary : TAB_INACTIVE_COLOR}
+              />
+              <TabIndicator focused={focused} />
+            </View>
           ),
         }}
       />
@@ -107,6 +124,21 @@ export default function TabsLayout() {
 }
 
 const styles = StyleSheet.create({
+  iconSlot: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+    width: 48,
+    height: 32,
+  },
+  activeIndicator: {
+    position: 'absolute',
+    bottom: -18,
+    width: 34,
+    height: 3,
+    borderRadius: 999,
+    backgroundColor: THEME.primary,
+  },
   addBtn: {
     width: 30,
     height: 30,
@@ -116,6 +148,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   addBtnActive: {
-    backgroundColor: THEME.accent,
+    backgroundColor: '#A81E47',
   },
 });
