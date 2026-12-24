@@ -1,5 +1,6 @@
+import { SakuraBackdrop } from '@/components/SakuraBackdrop';
 import { PAGE_SIZE } from '@/constants/config';
-import { THEME } from '@/constants/theme';
+import { SAKURA_UI, THEME } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase';
 import {
@@ -13,6 +14,7 @@ import {
 } from '@/lib/utils';
 import type { Category, SortMode, Store, Subcategory } from '@/types/models';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
@@ -22,6 +24,7 @@ import {
   FlatList,
   Image,
   Linking,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -51,6 +54,7 @@ export default function HomeScreen() {
   const [subTypes, setSubTypes] = useState<string[]>([]);
   const [sortBy, setSortBy] = useState<SortMode>('default');
   const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [filterVisible, setFilterVisible] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -174,6 +178,14 @@ export default function HomeScreen() {
     setSortBy('distance');
   };
 
+  const handleResetFilters = () => {
+    setKeyword('');
+    setCategorySlug('');
+    setSubTypes([]);
+    setSortBy('default');
+    setFilterVisible(false);
+  };
+
   const handleToggleFav = async (storeId: string) => {
     const res = await toggleFavorite(storeId);
     if (res === 'unauthenticated') {
@@ -240,512 +252,782 @@ export default function HomeScreen() {
           router.push({ pathname: '/store/[id]', params: { id: item.id } })
         }
       >
-        <View style={styles.cardTop}>
-          <View style={styles.thumbWrap}>
-            {photos.length > 0 ? (
-              <Image source={{ uri: photos[0] }} style={styles.thumbImg} resizeMode="cover" />
-            ) : (
-              <View style={styles.thumbPlaceholder}>
-                <View style={styles.thumbInnerCircle}>
-                  <Text style={styles.thumbEmoji}>{getStoreThumbEmoji(item)}</Text>
-                </View>
-              </View>
-            )}
-            {photos.length > 1 && (
-              <View style={styles.photoCountBadge}>
-                <Ionicons name="images-outline" size={11} color="#FFFFFF" />
-                <Text style={styles.photoCountText}>{photos.length}</Text>
-              </View>
-            )}
-            {reviewCount > 0 && (
-              <View style={styles.ratingOverlay}>
-                <Ionicons name="star" size={10} color={THEME.accent} />
-                <Text style={styles.ratingOverlayText}>
-                  {formatRating(avgRating)}
-                </Text>
-              </View>
-            )}
-          </View>
+        {/* Chùm hoa trang trí góc dưới trái nằm dưới chữ */}
+        <Image
+          source={require('../../../assets/images/sakura-cluster.png')}
+          style={styles.cornerFlowerLeft}
+          resizeMode="contain"
+          pointerEvents="none"
+        />
 
-          <View style={styles.cardInfo}>
-            <View style={styles.titleRow}>
-              <Text style={styles.storeName} numberOfLines={2}>
-                {item.name}
-              </Text>
-              {!isClosed && (
-                <TouchableOpacity
-                  style={[styles.favCircle, isFav && styles.favCircleActive]}
-                  onPress={() => handleToggleFav(item.id)}
-                  activeOpacity={0.75}
-                  hitSlop={8}
+        <View style={styles.cardInner}>
+          <View style={styles.cardTop}>
+            <View style={styles.thumbWrap}>
+              {photos.length > 0 ? (
+                <Image
+                  source={{ uri: photos[0] }}
+                  style={styles.thumbImg}
+                  resizeMode="cover"
+                />
+              ) : (
+                <LinearGradient
+                  colors={['#FDEBF2', '#FFF4D8']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.thumbPlaceholder}
                 >
-                  <Ionicons
-                    name={isFav ? 'heart' : 'heart-outline'}
-                    size={18}
-                    color={isFav ? THEME.primary : THEME.textMuted}
-                  />
-                </TouchableOpacity>
-              )}
-            </View>
-
-            {!!areaText && (
-              <View style={styles.metaRow}>
-                <Ionicons name="location-sharp" size={13} color={THEME.primary} />
-                <Text style={styles.storeArea} numberOfLines={1}>
-                  {areaText}
-                </Text>
-              </View>
-            )}
-
-            <Text style={styles.storeAddress} numberOfLines={2}>
-              {item.address_text}
-            </Text>
-
-            <View style={styles.badgesRow}>
-              {isClosed && (
-                <View style={[styles.badge, styles.badgeErr]}>
-                  <Text style={styles.badgeErrText}>Đã đóng cửa</Text>
-                </View>
-              )}
-              {!!item.category_name && (
-                <View style={[styles.badge, styles.badgeCat]}>
-                  <Text style={styles.badgeCatText}>{item.category_name}</Text>
-                </View>
-              )}
-              {uniqueSubs.map((slug) => {
-                const sc = subMap[slug];
-                return (
-                  <View key={slug} style={[styles.badge, styles.badgeSub]}>
-                    <Text style={styles.badgeSubText}>
-                      {getCategoryEmoji(sc.icon)} {sc.name}
-                    </Text>
+                  <View style={styles.thumbInnerCircle}>
+                    <Text style={styles.thumbEmoji}>{getStoreThumbEmoji(item)}</Text>
                   </View>
-                );
-              })}
-              {!!distText && (
-                <View style={[styles.badge, styles.badgeDist]}>
-                  <Ionicons name="walk-outline" size={11} color="#0F766E" />
-                  <Text style={styles.badgeDistText}>{distText}</Text>
+                </LinearGradient>
+              )}
+              {photos.length > 1 && (
+                <View style={styles.photoCountBadge}>
+                  <Ionicons name="images-outline" size={11} color="#FFFFFF" />
+                  <Text style={styles.photoCountText}>{photos.length}</Text>
                 </View>
               )}
               {reviewCount > 0 && (
-                <Text style={styles.reviewCountText}>({reviewCount} đánh giá)</Text>
+                <View style={styles.ratingOverlay}>
+                  <Ionicons name="star" size={11} color={THEME.accent} />
+                  <Text style={styles.ratingOverlayText}>
+                    {String(formatRating(avgRating)).replace(',', '.')}
+                  </Text>
+                </View>
               )}
             </View>
-          </View>
-        </View>
 
-        {!!item.direction_note && (
-          <View style={styles.directionNoteBox}>
-            <Ionicons name="compass-outline" size={14} color={THEME.accent} />
-            <Text style={styles.directionNote} numberOfLines={2}>
-              {item.direction_note}
-            </Text>
-          </View>
-        )}
-
-        <View style={styles.cardFooter}>
-          <View style={styles.priceWrap}>
-            {item.price_range ? (
-              <View style={styles.pricePill}>
-                <Ionicons name="pricetag-outline" size={12} color={THEME.textMuted} />
-                <Text style={styles.priceText}>{item.price_range}</Text>
+            <View style={styles.cardInfo}>
+              <View style={styles.titleRow}>
+                <Text style={styles.storeName} numberOfLines={2}>
+                  {item.name}
+                </Text>
+                {!isClosed && (
+                  <TouchableOpacity
+                    style={[styles.favCircle, isFav && styles.favCircleActive]}
+                    onPress={() => handleToggleFav(item.id)}
+                    activeOpacity={0.75}
+                    hitSlop={8}
+                  >
+                    <Ionicons
+                      name={isFav ? 'heart' : 'heart-outline'}
+                      size={18}
+                      color={isFav ? THEME.primary : '#9F3C66'}
+                    />
+                  </TouchableOpacity>
+                )}
               </View>
-            ) : (
-              <Text style={styles.detailHint}>Chạm xem chi tiết</Text>
-            )}
+
+              {!!areaText && (
+                <View style={styles.metaRow}>
+                  <Ionicons name="location-sharp" size={13} color={THEME.primary} />
+                  <Text style={styles.storeArea} numberOfLines={1}>
+                    {areaText}
+                  </Text>
+                </View>
+              )}
+
+              <Text style={styles.storeAddress} numberOfLines={2}>
+                {item.address_text}
+              </Text>
+
+              <View style={styles.badgesRow}>
+                {isClosed && (
+                  <View style={[styles.badge, styles.badgeErr]}>
+                    <Text style={styles.badgeErrText}>Đã đóng cửa</Text>
+                  </View>
+                )}
+                {!!item.category_name && (
+                  <View style={[styles.badge, styles.badgeCat]}>
+                    <Text style={styles.badgeCatText}>{item.category_name}</Text>
+                  </View>
+                )}
+                {uniqueSubs.map((slug) => {
+                  const sc = subMap[slug];
+                  return (
+                    <View key={slug} style={[styles.badge, styles.badgeSub]}>
+                      <Text style={styles.badgeSubText}>
+                        {getCategoryEmoji(sc.icon)} {sc.name}
+                      </Text>
+                    </View>
+                  );
+                })}
+                {!!distText && (
+                  <View style={[styles.badge, styles.badgeDist]}>
+                    <Ionicons name="walk-outline" size={11} color={THEME.mintText} />
+                    <Text style={styles.badgeDistText}>{distText}</Text>
+                  </View>
+                )}
+                {reviewCount > 0 && (
+                  <Text style={styles.reviewCountText}>({reviewCount} đánh giá)</Text>
+                )}
+              </View>
+            </View>
           </View>
 
-          <TouchableOpacity
-            style={styles.btnDirection}
-            onPress={() => handleOpenDirections(item)}
-            activeOpacity={0.85}
-          >
-            <Ionicons name="navigate" size={14} color="#FFFFFF" />
-            <Text style={styles.btnDirectionText}>Chỉ đường</Text>
-          </TouchableOpacity>
+          {!!item.direction_note && (
+            <View style={styles.directionNoteBox}>
+              <Ionicons name="checkmark-circle" size={15} color={THEME.accent} />
+              <Text style={styles.directionNote} numberOfLines={2}>
+                {item.direction_note}
+              </Text>
+            </View>
+          )}
+
+          <View style={styles.cardFooter}>
+            <View style={styles.priceWrap}>
+              {item.price_range ? (
+                <View style={styles.pricePill}>
+                  <Ionicons name="pricetag-outline" size={13} color={THEME.primary} />
+                  <Text style={styles.priceText}>{item.price_range}</Text>
+                </View>
+              ) : (
+                <Text style={styles.detailHint}>Chạm xem chi tiết</Text>
+              )}
+            </View>
+
+            <TouchableOpacity
+              onPress={() => handleOpenDirections(item)}
+              activeOpacity={0.85}
+            >
+              <LinearGradient
+                colors={[THEME.primaryStart, THEME.primaryEnd]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.btnDirection}
+              >
+                <Ionicons name="navigate" size={14} color="#FFFFFF" />
+                <Text style={styles.btnDirectionText}>Chỉ đường</Text>
+              </LinearGradient>
+            </TouchableOpacity>
+          </View>
         </View>
       </Pressable>
     );
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <View style={styles.header}>
-        <View style={styles.brandRow}>
-          <View style={styles.logoFrame}>
-            <Image
-              source={require('../../../assets/images/icon.png')}
-              style={styles.logo}
-              resizeMode="cover"
-            />
-          </View>
-          <View style={styles.brandTextWrap}>
-            <Text style={styles.brandTitle}>HTH</Text>
-            <Text style={styles.brandSubtitle} numberOfLines={1}>
-              {gpsCoords
-                ? 'Đang gợi ý quanh vị trí của bạn'
-                : 'Ăn vặt, đồ cá nhân & thuê váy'}
-            </Text>
-          </View>
-          <TouchableOpacity
-            style={[styles.gpsBtn, gpsCoords && styles.gpsBtnActive]}
-            onPress={gpsCoords ? handleClearGps : handleUseGps}
-            disabled={locLoading}
-            activeOpacity={0.8}
-          >
-            {locLoading ? (
-              <ActivityIndicator size="small" color={THEME.primary} />
-            ) : (
-              <>
-                <Ionicons
-                  name={gpsCoords ? 'close-circle' : 'locate'}
-                  size={15}
-                  color={gpsCoords ? THEME.primary : '#92400E'}
-                />
-                <Text style={[styles.gpsBtnText, gpsCoords && styles.gpsBtnTextActive]}>
-                  {gpsCoords ? 'Tắt GPS' : 'Gần tôi'}
+    <SakuraBackdrop>
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <View style={styles.header}>
+          <View style={styles.brandRow}>
+            <View style={styles.logoFrame}>
+              <Image
+                source={require('../../../assets/images/icon.png')}
+                style={styles.logo}
+                resizeMode="cover"
+              />
+            </View>
+            <View style={styles.brandTextWrap}>
+              <Text style={styles.brandTitle}>HTH</Text>
+              <View style={styles.subtitleRow}>
+                <Ionicons name="location-sharp" size={12} color={THEME.primary} />
+                <Text style={styles.brandSubtitle} numberOfLines={1}>
+                  {gpsCoords
+                    ? 'Đang gợi ý quanh vị trí của bạn'
+                    : 'Ăn vặt, đồ cá nhân & thuê váy'}
                 </Text>
-              </>
-            )}
-          </TouchableOpacity>
-        </View>
-
-        <View style={styles.searchWrap}>
-          <Ionicons name="search-outline" size={18} color={THEME.textMuted} />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Tìm tên quán, món ăn, đường, phường..."
-            placeholderTextColor="#9A9086"
-            value={keyword}
-            onChangeText={setKeyword}
-            returnKeyType="search"
-          />
-          {keyword.length > 0 && (
-            <TouchableOpacity onPress={() => setKeyword('')} hitSlop={8}>
-              <Ionicons name="close-circle" size={18} color="#9A9086" />
+              </View>
+            </View>
+            <TouchableOpacity
+              style={[styles.gpsBtn, gpsCoords && styles.gpsBtnActive]}
+              onPress={gpsCoords ? handleClearGps : handleUseGps}
+              disabled={locLoading}
+              activeOpacity={0.82}
+            >
+              {locLoading ? (
+                <ActivityIndicator size="small" color={THEME.primary} />
+              ) : (
+                <>
+                  <Ionicons
+                    name={gpsCoords ? 'locate' : 'locate-outline'}
+                    size={15}
+                    color={THEME.primary}
+                  />
+                  <Text
+                    style={[styles.gpsBtnText, gpsCoords && styles.gpsBtnTextActive]}
+                  >
+                    {gpsCoords ? 'Tắt GPS' : 'Gần tôi'}
+                  </Text>
+                </>
+              )}
             </TouchableOpacity>
-          )}
-        </View>
+          </View>
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipsScroll}
-        >
-          <TouchableOpacity
-            style={[styles.chip, categorySlug === '' && styles.chipActive]}
-            onPress={() => {
-              setCategorySlug('');
-              setSubTypes([]);
-            }}
-            activeOpacity={0.8}
-          >
-            <Text style={[styles.chipText, categorySlug === '' && styles.chipTextActive]}>
-              Tất cả
-            </Text>
-          </TouchableOpacity>
-          {categories.map((cat) => {
-            const active = categorySlug === cat.slug;
-            return (
-              <TouchableOpacity
-                key={cat.id}
-                style={[styles.chip, active && styles.chipActive]}
-                onPress={() => {
-                  setCategorySlug(cat.slug);
-                  setSubTypes([]);
-                }}
-                activeOpacity={0.8}
-              >
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                  {getCategoryEmoji(cat.icon)} {cat.name}
-                </Text>
+          <View style={styles.searchWrap}>
+            <Ionicons name="search-outline" size={20} color="#634B57" />
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Tìm tên quán, món ăn, đường, phường..."
+              placeholderTextColor="#9D8390"
+              value={keyword}
+              onChangeText={setKeyword}
+              returnKeyType="search"
+            />
+            {keyword.length > 0 && (
+              <TouchableOpacity onPress={() => setKeyword('')} hitSlop={8}>
+                <Ionicons name="close-circle" size={18} color="#B593A3" />
               </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
+            )}
+            <TouchableOpacity
+              style={styles.filterBtn}
+              onPress={() => setFilterVisible(true)}
+              activeOpacity={0.8}
+              hitSlop={6}
+            >
+              <Ionicons name="options-outline" size={17} color={THEME.primary} />
+            </TouchableOpacity>
+          </View>
 
-        {currentSubs.length > 0 && activeCategory && (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipsScrollSub}
+            contentContainerStyle={styles.chipsScroll}
           >
             <TouchableOpacity
-              style={[styles.chipSub, subTypes.length === 0 && styles.chipSubActive]}
-              onPress={() => setSubTypes([])}
+              onPress={() => {
+                setCategorySlug('');
+                setSubTypes([]);
+              }}
+              activeOpacity={0.85}
             >
-              <Text
-                style={[
-                  styles.chipSubText,
-                  subTypes.length === 0 && styles.chipSubTextActive,
-                ]}
-              >
-                Tất cả {activeCategory.name}
-              </Text>
+              {categorySlug === '' ? (
+                <LinearGradient
+                  colors={[THEME.primaryStart, THEME.primaryEnd]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={[styles.chip, styles.chipActive]}
+                >
+                  <Ionicons name="grid" size={15} color="#FFFFFF" />
+                  <Text style={styles.chipTextActive}>Tất cả</Text>
+                </LinearGradient>
+              ) : (
+                <View style={styles.chip}>
+                  <Ionicons name="grid-outline" size={15} color={THEME.primary} />
+                  <Text style={styles.chipText}>Tất cả</Text>
+                </View>
+              )}
             </TouchableOpacity>
-            {currentSubs.map((sc) => {
-              const active = subTypes.length === 1 && subTypes[0] === sc.slug;
+
+            {categories.map((cat) => {
+              const active = categorySlug === cat.slug;
               return (
                 <TouchableOpacity
-                  key={sc.id}
-                  style={[styles.chipSub, active && styles.chipSubActive]}
-                  onPress={() => setSubTypes([sc.slug])}
+                  key={cat.id}
+                  onPress={() => {
+                    setCategorySlug(cat.slug);
+                    setSubTypes([]);
+                  }}
+                  activeOpacity={0.85}
                 >
-                  <Text style={[styles.chipSubText, active && styles.chipSubTextActive]}>
-                    {getCategoryEmoji(sc.icon)} {sc.name}
-                  </Text>
+                  {active ? (
+                    <LinearGradient
+                      colors={[THEME.primaryStart, THEME.primaryEnd]}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                      style={[styles.chip, styles.chipActive]}
+                    >
+                      <Text style={styles.chipEmoji}>{getCategoryEmoji(cat.icon)}</Text>
+                      <Text style={styles.chipTextActive}>{cat.name}</Text>
+                    </LinearGradient>
+                  ) : (
+                    <View style={styles.chip}>
+                      <Text style={styles.chipEmoji}>{getCategoryEmoji(cat.icon)}</Text>
+                      <Text style={styles.chipText}>{cat.name}</Text>
+                    </View>
+                  )}
                 </TouchableOpacity>
               );
             })}
-            {categorySlug === 'do-an' && (
+          </ScrollView>
+
+          {currentSubs.length > 0 && activeCategory && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chipsScrollSub}
+            >
               <TouchableOpacity
-                style={[
-                  styles.chipSub,
-                  subTypes.includes('do-nuong') &&
-                    subTypes.includes('lau') &&
-                    styles.chipSubActive,
-                ]}
-                onPress={() => setSubTypes(['do-nuong', 'lau'])}
+                style={[styles.chipSub, subTypes.length === 0 && styles.chipSubActive]}
+                onPress={() => setSubTypes([])}
               >
                 <Text
                   style={[
                     styles.chipSubText,
+                    subTypes.length === 0 && styles.chipSubTextActive,
+                  ]}
+                >
+                  Tất cả {activeCategory.name}
+                </Text>
+              </TouchableOpacity>
+              {currentSubs.map((sc) => {
+                const active = subTypes.length === 1 && subTypes[0] === sc.slug;
+                return (
+                  <TouchableOpacity
+                    key={sc.id}
+                    style={[styles.chipSub, active && styles.chipSubActive]}
+                    onPress={() => setSubTypes([sc.slug])}
+                  >
+                    <Text
+                      style={[styles.chipSubText, active && styles.chipSubTextActive]}
+                    >
+                      {getCategoryEmoji(sc.icon)} {sc.name}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+              {categorySlug === 'do-an' && (
+                <TouchableOpacity
+                  style={[
+                    styles.chipSub,
                     subTypes.includes('do-nuong') &&
                       subTypes.includes('lau') &&
-                      styles.chipSubTextActive,
+                      styles.chipSubActive,
                   ]}
+                  onPress={() => setSubTypes(['do-nuong', 'lau'])}
                 >
-                  🔥 Nướng &amp; Lẩu
-                </Text>
-              </TouchableOpacity>
-            )}
-            {categorySlug === 'vay-xinh' && (
-              <TouchableOpacity
-                style={[
-                  styles.chipSub,
-                  subTypes.includes('vay-xinh') &&
-                    subTypes.includes('ao-dai') &&
-                    styles.chipSubActive,
-                ]}
-                onPress={() => setSubTypes(['vay-xinh', 'ao-dai'])}
-              >
-                <Text
+                  <Text
+                    style={[
+                      styles.chipSubText,
+                      subTypes.includes('do-nuong') &&
+                        subTypes.includes('lau') &&
+                        styles.chipSubTextActive,
+                    ]}
+                  >
+                    🔥 Nướng &amp; Lẩu
+                  </Text>
+                </TouchableOpacity>
+              )}
+              {categorySlug === 'vay-xinh' && (
+                <TouchableOpacity
                   style={[
-                    styles.chipSubText,
+                    styles.chipSub,
                     subTypes.includes('vay-xinh') &&
                       subTypes.includes('ao-dai') &&
-                      styles.chipSubTextActive,
+                      styles.chipSubActive,
+                  ]}
+                  onPress={() => setSubTypes(['vay-xinh', 'ao-dai'])}
+                >
+                  <Text
+                    style={[
+                      styles.chipSubText,
+                      subTypes.includes('vay-xinh') &&
+                        subTypes.includes('ao-dai') &&
+                        styles.chipSubTextActive,
+                    ]}
+                  >
+                    👗 Váy &amp; Áo dài
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </ScrollView>
+          )}
+
+          <View style={styles.sortRow}>
+            <View style={styles.countWrap}>
+              <Ionicons name="location-sharp" size={14} color={THEME.primary} />
+              <Text style={styles.countText}>
+                {loading ? 'Đang tải...' : `${totalCount} địa chỉ`}
+              </Text>
+            </View>
+            <View style={styles.sortBtns}>
+              <TouchableOpacity
+                style={[
+                  styles.sortPill,
+                  sortBy === 'default' && styles.sortPillActive,
+                ]}
+                onPress={() => setSortBy('default')}
+                activeOpacity={0.8}
+              >
+                <Ionicons
+                  name="star"
+                  size={12}
+                  color={sortBy === 'default' ? THEME.primary : '#B399A6'}
+                />
+                <Text
+                  style={[
+                    styles.sortPillText,
+                    sortBy === 'default' && styles.sortPillTextActive,
                   ]}
                 >
-                  👗 Váy &amp; Áo dài
+                  Mặc định
                 </Text>
               </TouchableOpacity>
-            )}
-          </ScrollView>
-        )}
-
-        <View style={styles.sortRow}>
-          <Text style={styles.countText}>
-            {loading ? 'Đang tải...' : `${totalCount} địa chỉ`}
-          </Text>
-          <View style={styles.sortBtns}>
-            <TouchableOpacity
-              style={[styles.sortPill, sortBy === 'default' && styles.sortPillActive]}
-              onPress={() => setSortBy('default')}
-            >
-              <Text
-                style={[
-                  styles.sortPillText,
-                  sortBy === 'default' && styles.sortPillTextActive,
-                ]}
-              >
-                Mặc định
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.sortPill,
-                sortBy === 'distance' && gpsCoords && styles.sortPillActive,
-              ]}
-              onPress={handleSortDistance}
-            >
-              <Text
-                style={[
-                  styles.sortPillText,
-                  sortBy === 'distance' && gpsCoords && styles.sortPillTextActive,
-                ]}
-              >
-                Gần nhất
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.sortPill, sortBy === 'rating' && styles.sortPillActive]}
-              onPress={() => setSortBy('rating')}
-            >
-              <Text
-                style={[
-                  styles.sortPillText,
-                  sortBy === 'rating' && styles.sortPillTextActive,
-                ]}
-              >
-                Đánh giá cao
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </View>
-
-      {errorMsg ? (
-        <View style={styles.centerBox}>
-          <View style={styles.emptyIconCircle}>
-            <Ionicons name="cloud-offline-outline" size={32} color={THEME.danger} />
-          </View>
-          <Text style={styles.errorText}>{errorMsg}</Text>
-          <TouchableOpacity
-            style={styles.centerBtn}
-            onPress={() => fetchStores(0, false)}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.centerBtnText}>Thử lại</Text>
-          </TouchableOpacity>
-        </View>
-      ) : loading && stores.length === 0 ? (
-        <View style={styles.centerBox}>
-          <ActivityIndicator size="large" color={THEME.primary} />
-          <Text style={styles.mutedText}>Đang tải danh sách quán...</Text>
-        </View>
-      ) : (
-        <FlatList
-          data={stores}
-          keyExtractor={(item) => item.id}
-          renderItem={renderStoreItem}
-          contentContainerStyle={styles.listContent}
-          showsVerticalScrollIndicator={false}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              tintColor={THEME.primary}
-              colors={[THEME.primary]}
-              onRefresh={() => {
-                setRefreshing(true);
-                fetchStores(0, false);
-              }}
-            />
-          }
-          onEndReachedThreshold={0.4}
-          onEndReached={() => {
-            if (!loading && !loadingMore && stores.length < totalCount) {
-              fetchStores(stores.length, true);
-            }
-          }}
-          ListEmptyComponent={
-            <View style={styles.centerBox}>
-              <View style={styles.emptyIconCircle}>
-                <Ionicons name="search-outline" size={30} color={THEME.primary} />
-              </View>
-              <Text style={styles.emptyTitle}>Không tìm thấy quán phù hợp</Text>
-              <Text style={styles.mutedText}>
-                Thử đổi từ khóa khác hoặc bỏ bớt bộ lọc danh mục nhé.
-              </Text>
               <TouchableOpacity
-                style={styles.centerBtn}
-                onPress={() => router.push('/(tabs)/add')}
-                activeOpacity={0.85}
+                style={[
+                  styles.sortPill,
+                  sortBy === 'distance' && gpsCoords && styles.sortPillActive,
+                ]}
+                onPress={handleSortDistance}
+                activeOpacity={0.8}
               >
-                <Text style={styles.centerBtnText}>Đề xuất quán mới</Text>
+                <Ionicons
+                  name="time-outline"
+                  size={12}
+                  color={
+                    sortBy === 'distance' && gpsCoords ? THEME.primary : '#8F7783'
+                  }
+                />
+                <Text
+                  style={[
+                    styles.sortPillText,
+                    sortBy === 'distance' && gpsCoords && styles.sortPillTextActive,
+                  ]}
+                >
+                  Gần nhất
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.sortPill,
+                  sortBy === 'rating' && styles.sortPillActive,
+                ]}
+                onPress={() => setSortBy('rating')}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="star" size={12} color={THEME.accent} />
+                <Text
+                  style={[
+                    styles.sortPillText,
+                    sortBy === 'rating' && styles.sortPillTextActive,
+                  ]}
+                >
+                  Đánh giá cao
+                </Text>
               </TouchableOpacity>
             </View>
-          }
-          ListFooterComponent={
-            loadingMore ? (
-              <View style={styles.footerLoader}>
-                <ActivityIndicator size="small" color={THEME.primary} />
+          </View>
+        </View>
+
+        {errorMsg ? (
+          <View style={styles.centerBox}>
+            <View style={styles.emptyIconCircle}>
+              <Ionicons name="cloud-offline-outline" size={32} color={THEME.danger} />
+            </View>
+            <Text style={styles.errorText}>{errorMsg}</Text>
+            <TouchableOpacity
+              onPress={() => fetchStores(0, false)}
+              activeOpacity={0.85}
+            >
+              <LinearGradient
+                colors={[THEME.primaryStart, THEME.primaryEnd]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.centerBtn}
+              >
+                <Text style={styles.centerBtnText}>Thử lại</Text>
+              </LinearGradient>
+            </TouchableOpacity>
+          </View>
+        ) : loading && stores.length === 0 ? (
+          <View style={styles.centerBox}>
+            <ActivityIndicator size="large" color={THEME.primary} />
+            <Text style={styles.mutedText}>Đang tải danh sách quán...</Text>
+          </View>
+        ) : (
+          <FlatList
+            data={stores}
+            keyExtractor={(item) => item.id}
+            renderItem={renderStoreItem}
+            contentContainerStyle={styles.listContent}
+            showsVerticalScrollIndicator={false}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                tintColor={THEME.primary}
+                colors={[THEME.primary]}
+                onRefresh={() => {
+                  setRefreshing(true);
+                  fetchStores(0, false);
+                }}
+              />
+            }
+            onEndReachedThreshold={0.4}
+            onEndReached={() => {
+              if (!loading && !loadingMore && stores.length < totalCount) {
+                fetchStores(stores.length, true);
+              }
+            }}
+            ListEmptyComponent={
+              <View style={styles.centerBox}>
+                <View style={styles.emptyIconCircle}>
+                  <Ionicons name="search-outline" size={30} color={THEME.primary} />
+                </View>
+                <Text style={styles.emptyTitle}>Không tìm thấy quán phù hợp</Text>
+                <Text style={styles.mutedText}>
+                  Thử đổi từ khóa khác hoặc bỏ bớt bộ lọc danh mục nhé.
+                </Text>
+                <TouchableOpacity
+                  onPress={() => router.push('/(tabs)/add')}
+                  activeOpacity={0.85}
+                >
+                  <LinearGradient
+                    colors={[THEME.primaryStart, THEME.primaryEnd]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={styles.centerBtn}
+                  >
+                    <Text style={styles.centerBtnText}>Đề xuất quán mới</Text>
+                  </LinearGradient>
+                </TouchableOpacity>
               </View>
-            ) : undefined
-          }
-        />
-      )}
-    </SafeAreaView>
+            }
+            ListFooterComponent={
+              loadingMore ? (
+                <View style={styles.footerLoader}>
+                  <ActivityIndicator size="small" color={THEME.primary} />
+                </View>
+              ) : undefined
+            }
+          />
+        )}
+
+        {/* Modal lọc nhanh từ nút sliders */}
+        <Modal
+          visible={filterVisible}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setFilterVisible(false)}
+        >
+          <Pressable
+            style={styles.modalBackdrop}
+            onPress={() => setFilterVisible(false)}
+          >
+            <Pressable style={styles.modalSheet} onPress={() => {}}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Bộ lọc nhanh</Text>
+                <TouchableOpacity
+                  onPress={() => setFilterVisible(false)}
+                  hitSlop={8}
+                >
+                  <Ionicons name="close" size={22} color={THEME.textMuted} />
+                </TouchableOpacity>
+              </View>
+
+              <Text style={styles.modalLabel}>Sắp xếp theo</Text>
+              <View style={styles.modalRowWrap}>
+                <TouchableOpacity
+                  style={[
+                    styles.modalChip,
+                    sortBy === 'default' && styles.modalChipActive,
+                  ]}
+                  onPress={() => setSortBy('default')}
+                >
+                  <Text
+                    style={[
+                      styles.modalChipText,
+                      sortBy === 'default' && styles.modalChipTextActive,
+                    ]}
+                  >
+                    Mặc định
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.modalChip,
+                    sortBy === 'distance' && gpsCoords && styles.modalChipActive,
+                  ]}
+                  onPress={() => {
+                    handleSortDistance();
+                    setFilterVisible(false);
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.modalChipText,
+                      sortBy === 'distance' &&
+                        gpsCoords &&
+                        styles.modalChipTextActive,
+                    ]}
+                  >
+                    Gần nhất (GPS)
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.modalChip,
+                    sortBy === 'rating' && styles.modalChipActive,
+                  ]}
+                  onPress={() => setSortBy('rating')}
+                >
+                  <Text
+                    style={[
+                      styles.modalChipText,
+                      sortBy === 'rating' && styles.modalChipTextActive,
+                    ]}
+                  >
+                    Đánh giá cao
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <Text style={styles.modalLabel}>Danh mục</Text>
+              <View style={styles.modalRowWrap}>
+                <TouchableOpacity
+                  style={[
+                    styles.modalChip,
+                    categorySlug === '' && styles.modalChipActive,
+                  ]}
+                  onPress={() => {
+                    setCategorySlug('');
+                    setSubTypes([]);
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.modalChipText,
+                      categorySlug === '' && styles.modalChipTextActive,
+                    ]}
+                  >
+                    Tất cả
+                  </Text>
+                </TouchableOpacity>
+                {categories.map((cat) => {
+                  const active = categorySlug === cat.slug;
+                  return (
+                    <TouchableOpacity
+                      key={cat.id}
+                      style={[styles.modalChip, active && styles.modalChipActive]}
+                      onPress={() => {
+                        setCategorySlug(cat.slug);
+                        setSubTypes([]);
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.modalChipText,
+                          active && styles.modalChipTextActive,
+                        ]}
+                      >
+                        {getCategoryEmoji(cat.icon)} {cat.name}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              <View style={styles.modalActions}>
+                <TouchableOpacity
+                  style={styles.modalResetBtn}
+                  onPress={handleResetFilters}
+                >
+                  <Text style={styles.modalResetText}>Xóa bộ lọc</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={{ flex: 1 }}
+                  onPress={() => setFilterVisible(false)}
+                  activeOpacity={0.85}
+                >
+                  <LinearGradient
+                    colors={[THEME.primaryStart, THEME.primaryEnd]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={styles.modalApplyBtn}
+                  >
+                    <Text style={styles.modalApplyText}>Áp dụng</Text>
+                  </LinearGradient>
+                </TouchableOpacity>
+              </View>
+            </Pressable>
+          </Pressable>
+        </Modal>
+      </SafeAreaView>
+    </SakuraBackdrop>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: THEME.bg },
+  safeArea: { flex: 1, backgroundColor: 'transparent' },
   header: {
-    backgroundColor: THEME.surface,
+    backgroundColor: 'transparent',
     paddingHorizontal: 14,
     paddingTop: 10,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: THEME.border,
+    paddingBottom: 6,
     gap: 10,
-    elevation: 2,
-    shadowColor: THEME.shadow,
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
   },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   logoFrame: {
-    width: 42,
-    height: 42,
-    borderRadius: 13,
-    backgroundColor: THEME.accentSoft,
-    borderWidth: 1,
-    borderColor: '#FDE68A',
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: '#FFFBEF',
+    borderWidth: 1.5,
+    borderColor: THEME.logoBorder,
     overflow: 'hidden',
+    elevation: 2,
+    shadowColor: THEME.shadow,
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
   },
   logo: { width: '100%', height: '100%' },
   brandTextWrap: { flex: 1 },
   brandTitle: {
-    fontSize: 20,
-    lineHeight: 24,
+    fontSize: 24,
+    lineHeight: 28,
     fontWeight: '900',
-    color: THEME.text,
-    letterSpacing: 0.3,
+    color: THEME.primary,
+    letterSpacing: 0.4,
     includeFontPadding: false,
   },
+  subtitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    marginTop: 1,
+  },
   brandSubtitle: {
+    flex: 1,
     fontSize: 12,
     lineHeight: 16,
-    color: THEME.textMuted,
-    marginTop: 1,
+    color: '#5C3B4B',
+    fontWeight: '500',
     includeFontPadding: false,
   },
   gpsBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 12,
+    paddingHorizontal: 13,
     paddingVertical: 8,
-    borderRadius: 999,
+    borderRadius: SAKURA_UI.pillRadius,
     borderWidth: 1,
-    borderColor: '#FCD34D',
-    backgroundColor: THEME.accentSoft,
+    borderColor: '#F3CBD9',
+    backgroundColor: 'rgba(255, 250, 252, 0.92)',
+    elevation: 2,
+    shadowColor: THEME.shadow,
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
   },
   gpsBtnActive: {
-    backgroundColor: THEME.primarySoft,
-    borderColor: '#F9A8D4',
+    backgroundColor: 'rgba(255, 240, 246, 0.95)',
+    borderColor: '#F09CC0',
   },
   gpsBtnText: {
     fontSize: 12,
     lineHeight: 16,
     fontWeight: '700',
-    color: '#92400E',
+    color: THEME.primary,
     includeFontPadding: false,
   },
-  gpsBtnTextActive: { color: THEME.primary },
+  gpsBtnTextActive: { color: '#B91C5C' },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: THEME.surfaceAlt,
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
     borderWidth: 1,
-    borderColor: THEME.border,
-    borderRadius: 14,
-    paddingHorizontal: 13,
-    height: 44,
+    borderColor: 'rgba(244, 207, 224, 0.85)',
+    borderRadius: SAKURA_UI.inputRadius,
+    paddingLeft: 14,
+    paddingRight: 7,
+    height: 48,
+    elevation: 3,
+    shadowColor: THEME.shadow,
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
   },
   searchInput: {
     flex: 1,
@@ -754,32 +1036,59 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
     paddingVertical: 0,
   },
-  chipsScroll: { gap: 8, paddingVertical: 1 },
+  filterBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: THEME.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chipsScroll: { gap: 8, paddingVertical: 4 },
   chip: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 999,
-    backgroundColor: THEME.surfaceAlt,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 15,
+    paddingVertical: 9,
+    borderRadius: SAKURA_UI.pillRadius,
+    backgroundColor: 'rgba(255, 255, 255, 0.95)',
     borderWidth: 1,
-    borderColor: THEME.border,
+    borderColor: 'rgba(244, 207, 224, 0.7)',
+    elevation: 2,
+    shadowColor: THEME.shadow,
+    shadowOpacity: 0.08,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
   },
   chipActive: {
-    backgroundColor: THEME.primary,
-    borderColor: THEME.primary,
+    borderWidth: 0,
+    elevation: 4,
+    shadowColor: THEME.primary,
+    shadowOpacity: 0.25,
+    shadowRadius: 7,
+    shadowOffset: { width: 0, height: 3 },
   },
+  chipEmoji: { fontSize: 14 },
   chipText: {
     fontSize: 13,
-    lineHeight: 18,
+    lineHeight: 17,
     fontWeight: '600',
     color: THEME.text,
     includeFontPadding: false,
   },
-  chipTextActive: { color: '#FFFFFF', fontWeight: '700' },
+  chipTextActive: {
+    fontSize: 13,
+    lineHeight: 17,
+    color: '#FFFFFF',
+    fontWeight: '700',
+    includeFontPadding: false,
+  },
   chipsScrollSub: { gap: 6, paddingBottom: 2 },
   chipSub: {
-    paddingHorizontal: 11,
+    paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 999,
+    borderRadius: SAKURA_UI.pillRadius,
     backgroundColor: THEME.accentSoft,
     borderWidth: 1,
     borderColor: '#FDE68A',
@@ -802,26 +1111,36 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
     flexWrap: 'wrap',
+    paddingTop: 2,
   },
+  countWrap: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   countText: {
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 17,
-    color: THEME.textMuted,
+    color: THEME.text,
     fontWeight: '700',
     includeFontPadding: false,
   },
   sortBtns: { flexDirection: 'row', gap: 6 },
   sortPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: THEME.surfaceAlt,
+    paddingVertical: 6,
+    borderRadius: SAKURA_UI.pillRadius,
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
     borderWidth: 1,
-    borderColor: THEME.border,
+    borderColor: 'rgba(244, 207, 224, 0.75)',
+    elevation: 1,
+    shadowColor: THEME.shadow,
+    shadowOpacity: 0.06,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
   },
   sortPillActive: {
-    backgroundColor: THEME.primarySoft,
-    borderColor: THEME.primary,
+    backgroundColor: '#FFF0F6',
+    borderColor: '#EF8DB7',
   },
   sortPillText: {
     fontSize: 11,
@@ -833,62 +1152,71 @@ const styles = StyleSheet.create({
   sortPillTextActive: { color: THEME.primary, fontWeight: '700' },
   listContent: {
     paddingHorizontal: 14,
-    paddingTop: 14,
-    paddingBottom: 36,
-    gap: 12,
+    paddingTop: 10,
+    paddingBottom: 110,
+    gap: 14,
   },
   card: {
-    backgroundColor: THEME.surface,
-    borderRadius: 20,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
+    borderRadius: SAKURA_UI.cardRadius,
     padding: 13,
     borderWidth: 1,
-    borderColor: THEME.border,
-    gap: 10,
-    elevation: 2,
+    borderColor: '#FAE4EE',
+    elevation: 4,
     shadowColor: THEME.shadow,
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
   },
-  cardClosed: { opacity: 0.72 },
-  cardPressed: { opacity: 0.94, transform: [{ scale: 0.99 }] },
+  cardClosed: { opacity: 0.75 },
+  cardPressed: { opacity: 0.95, transform: [{ scale: 0.99 }] },
+  cornerFlowerLeft: {
+    position: 'absolute',
+    bottom: -14,
+    left: -14,
+    width: 72,
+    height: 72,
+    opacity: 0.55,
+  },
+  cardInner: { gap: 10 },
   cardTop: { flexDirection: 'row', gap: 12 },
-  thumbWrap: { width: 88, height: 88, position: 'relative' },
+  thumbWrap: { width: 110, height: 110, position: 'relative' },
   thumbImg: {
-    width: 88,
-    height: 88,
-    borderRadius: 15,
+    width: 110,
+    height: 110,
+    borderRadius: 18,
     backgroundColor: THEME.surfaceAlt,
   },
   thumbPlaceholder: {
-    width: 88,
-    height: 88,
-    borderRadius: 15,
-    backgroundColor: THEME.accentSoft,
+    width: 110,
+    height: 110,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: '#FDE68A',
+    borderColor: '#F9D9E7',
     alignItems: 'center',
     justifyContent: 'center',
   },
   thumbInnerCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: 'rgba(255,255,255,0.72)',
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: 'rgba(255,255,255,0.78)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  thumbEmoji: { fontSize: 28 },
+  thumbEmoji: { fontSize: 32 },
   photoCountBadge: {
     position: 'absolute',
-    right: 5,
-    bottom: 5,
+    right: 6,
+    bottom: 6,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    backgroundColor: 'rgba(31, 26, 23, 0.78)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+    backgroundColor: 'rgba(28, 20, 26, 0.72)',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
     borderRadius: 999,
   },
   photoCountText: {
@@ -900,18 +1228,19 @@ const styles = StyleSheet.create({
   },
   ratingOverlay: {
     position: 'absolute',
-    left: 5,
-    top: 5,
+    left: 6,
+    top: 6,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    backgroundColor: 'rgba(255, 255, 255, 0.94)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.95)',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
     borderRadius: 999,
+    elevation: 1,
   },
   ratingOverlayText: {
-    fontSize: 10,
+    fontSize: 10.5,
     lineHeight: 13,
     fontWeight: '800',
     color: THEME.text,
@@ -926,22 +1255,22 @@ const styles = StyleSheet.create({
   },
   storeName: {
     flex: 1,
-    fontSize: 15,
+    fontSize: 15.5,
     lineHeight: 21,
     fontWeight: '800',
     color: THEME.text,
     includeFontPadding: false,
   },
   favCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: THEME.surfaceAlt,
     alignItems: 'center',
     justifyContent: 'center',
   },
   favCircleActive: {
-    backgroundColor: THEME.primarySoft,
+    backgroundColor: '#FAD6E6',
   },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   storeArea: {
@@ -986,15 +1315,15 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 14,
     fontWeight: '600',
-    color: '#92400E',
+    color: '#A16207',
     includeFontPadding: false,
   },
-  badgeDist: { backgroundColor: '#CCFBF1' },
+  badgeDist: { backgroundColor: THEME.mintSoft },
   badgeDistText: {
     fontSize: 11,
     lineHeight: 14,
     fontWeight: '700',
-    color: '#0F766E',
+    color: THEME.mintText,
     includeFontPadding: false,
   },
   badgeErr: { backgroundColor: THEME.dangerSoft },
@@ -1013,20 +1342,18 @@ const styles = StyleSheet.create({
   },
   directionNoteBox: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 6,
-    backgroundColor: THEME.bg,
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: THEME.noteBg,
     borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderWidth: 1,
-    borderColor: THEME.border,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
   },
   directionNote: {
     flex: 1,
     fontSize: 12,
     lineHeight: 17,
-    color: THEME.textMuted,
+    color: '#5E4752',
     includeFontPadding: false,
   },
   cardFooter: {
@@ -1035,8 +1362,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
     paddingTop: 2,
-    borderTopWidth: 1,
-    borderTopColor: '#F4EFE7',
   },
   priceWrap: { flex: 1 },
   pricePill: {
@@ -1044,13 +1369,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: THEME.surfaceAlt,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 999,
+    backgroundColor: THEME.priceBg,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: SAKURA_UI.pillRadius,
   },
   priceText: {
-    fontSize: 12,
+    fontSize: 12.5,
     lineHeight: 16,
     fontWeight: '700',
     color: THEME.text,
@@ -1059,17 +1384,21 @@ const styles = StyleSheet.create({
   detailHint: {
     fontSize: 12,
     lineHeight: 16,
-    color: '#9A9086',
+    color: '#9D8390',
     includeFontPadding: false,
   },
   btnDirection: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: THEME.primary,
-    paddingVertical: 9,
-    paddingHorizontal: 15,
-    borderRadius: 999,
+    paddingVertical: 10,
+    paddingHorizontal: 18,
+    borderRadius: SAKURA_UI.pillRadius,
+    elevation: 3,
+    shadowColor: THEME.primary,
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
   },
   btnDirectionText: {
     color: '#FFFFFF',
@@ -1103,10 +1432,9 @@ const styles = StyleSheet.create({
   },
   centerBtn: {
     alignSelf: 'center',
-    backgroundColor: THEME.primary,
     paddingVertical: 12,
     paddingHorizontal: 26,
-    borderRadius: 999,
+    borderRadius: SAKURA_UI.pillRadius,
     marginTop: 6,
   },
   centerBtnText: {
@@ -1118,4 +1446,88 @@ const styles = StyleSheet.create({
   mutedText: { fontSize: 14, lineHeight: 20, color: THEME.textMuted, textAlign: 'center' },
   errorText: { fontSize: 14, lineHeight: 20, color: THEME.danger, textAlign: 'center' },
   footerLoader: { paddingVertical: 18, alignItems: 'center' },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(38, 24, 32, 0.35)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    backgroundColor: '#FFF9FC',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 18,
+    paddingBottom: 28,
+    gap: 12,
+    borderTopWidth: 1,
+    borderColor: THEME.border,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  modalTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: THEME.text,
+  },
+  modalLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: THEME.textMuted,
+    marginTop: 4,
+  },
+  modalRowWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  modalChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: SAKURA_UI.pillRadius,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: THEME.border,
+  },
+  modalChipActive: {
+    backgroundColor: THEME.primarySoft,
+    borderColor: THEME.primary,
+  },
+  modalChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: THEME.text,
+  },
+  modalChipTextActive: {
+    color: THEME.primary,
+    fontWeight: '700',
+  },
+  modalActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 8,
+  },
+  modalResetBtn: {
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+    borderRadius: SAKURA_UI.pillRadius,
+    backgroundColor: THEME.surfaceAlt,
+  },
+  modalResetText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: THEME.textMuted,
+  },
+  modalApplyBtn: {
+    paddingVertical: 12,
+    borderRadius: SAKURA_UI.pillRadius,
+    alignItems: 'center',
+  },
+  modalApplyText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
 });
