@@ -54,7 +54,10 @@ export default function HomeScreen() {
   const [subTypes, setSubTypes] = useState<string[]>([]);
   const [sortBy, setSortBy] = useState<SortMode>('default');
   const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
+
   const [filterVisible, setFilterVisible] = useState(false);
+  const [draftSortBy, setDraftSortBy] = useState<SortMode>('default');
+  const [draftCategorySlug, setDraftCategorySlug] = useState('');
 
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -165,11 +168,6 @@ export default function HomeScreen() {
     }
   };
 
-  const handleClearGps = () => {
-    setGpsCoords(null);
-    if (sortBy === 'distance') setSortBy('default');
-  };
-
   const handleSortDistance = () => {
     if (!gpsCoords) {
       handleUseGps();
@@ -178,11 +176,62 @@ export default function HomeScreen() {
     setSortBy('distance');
   };
 
+  const handleOpenFilter = () => {
+    setDraftSortBy(sortBy);
+    setDraftCategorySlug(categorySlug);
+    setFilterVisible(true);
+  };
+
+  const handleApplyFilters = async () => {
+    const nextCategory = draftCategorySlug;
+    const nextSort = draftSortBy;
+
+    setFilterVisible(false);
+
+    if (nextCategory !== categorySlug) {
+      setCategorySlug(nextCategory);
+      setSubTypes([]);
+    }
+
+    if (nextSort === 'distance' && !gpsCoords) {
+      setLocLoading(true);
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== 'granted') {
+          Alert.alert(
+            'Chưa có quyền vị trí',
+            'Hãy cho phép quyền vị trí trong Cài đặt để tìm quán gần bạn.'
+          );
+          setSortBy('default');
+          return;
+        }
+        const pos = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        });
+        setGpsCoords({
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+        });
+        setSortBy('distance');
+      } catch {
+        Alert.alert('Lỗi GPS', 'Không lấy được vị trí hiện tại. Hãy thử lại sau.');
+        setSortBy('default');
+      } finally {
+        setLocLoading(false);
+      }
+      return;
+    }
+
+    setSortBy(nextSort);
+  };
+
   const handleResetFilters = () => {
     setKeyword('');
     setCategorySlug('');
     setSubTypes([]);
     setSortBy('default');
+    setDraftCategorySlug('');
+    setDraftSortBy('default');
     setFilterVisible(false);
   };
 
@@ -436,7 +485,7 @@ export default function HomeScreen() {
               )}
               <TouchableOpacity
                 style={styles.filterBtn}
-                onPress={() => setFilterVisible(true)}
+                onPress={handleOpenFilter}
                 activeOpacity={0.8}
                 hitSlop={6}
               >
@@ -760,7 +809,7 @@ export default function HomeScreen() {
           />
         )}
 
-        {/* Modal lọc nhanh ở chính giữa màn hình */}
+        {/* Modal lọc nhanh ở chính giữa màn hình - chỉ áp dụng khi bấm Áp dụng */}
         <Modal
           visible={filterVisible}
           transparent
@@ -794,14 +843,14 @@ export default function HomeScreen() {
                   <TouchableOpacity
                     style={[
                       styles.modalChip,
-                      sortBy === 'default' && styles.modalChipActive,
+                      draftSortBy === 'default' && styles.modalChipActive,
                     ]}
-                    onPress={() => setSortBy('default')}
+                    onPress={() => setDraftSortBy('default')}
                   >
                     <Text
                       style={[
                         styles.modalChipText,
-                        sortBy === 'default' && styles.modalChipTextActive,
+                        draftSortBy === 'default' && styles.modalChipTextActive,
                       ]}
                     >
                       Mặc định
@@ -810,60 +859,35 @@ export default function HomeScreen() {
                   <TouchableOpacity
                     style={[
                       styles.modalChip,
-                      sortBy === 'distance' && gpsCoords && styles.modalChipActive,
+                      draftSortBy === 'distance' && styles.modalChipActive,
                     ]}
-                    onPress={() => {
-                      handleSortDistance();
-                      setFilterVisible(false);
-                    }}
+                    onPress={() => setDraftSortBy('distance')}
                   >
                     <Text
                       style={[
                         styles.modalChipText,
-                        sortBy === 'distance' &&
-                          gpsCoords &&
-                          styles.modalChipTextActive,
+                        draftSortBy === 'distance' && styles.modalChipTextActive,
                       ]}
                     >
-                      Gần nhất (GPS)
+                      Gần nhất
                     </Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={[
                       styles.modalChip,
-                      sortBy === 'rating' && styles.modalChipActive,
+                      draftSortBy === 'rating' && styles.modalChipActive,
                     ]}
-                    onPress={() => setSortBy('rating')}
+                    onPress={() => setDraftSortBy('rating')}
                   >
                     <Text
                       style={[
                         styles.modalChipText,
-                        sortBy === 'rating' && styles.modalChipTextActive,
+                        draftSortBy === 'rating' && styles.modalChipTextActive,
                       ]}
                     >
                       Đánh giá cao
                     </Text>
                   </TouchableOpacity>
-                  {gpsCoords && (
-                    <TouchableOpacity
-                      style={[
-                        styles.modalChip,
-                        styles.modalChipActive,
-                        styles.modalChipWithIcon,
-                      ]}
-                      onPress={() => {
-                        handleClearGps();
-                        setFilterVisible(false);
-                      }}
-                    >
-                      <Ionicons
-                        name="close-circle-outline"
-                        size={14}
-                        color={THEME.primary}
-                      />
-                      <Text style={styles.modalChipTextActive}>Tắt GPS</Text>
-                    </TouchableOpacity>
-                  )}
                 </View>
 
                 <Text style={styles.modalLabel}>Danh mục</Text>
@@ -871,32 +895,26 @@ export default function HomeScreen() {
                   <TouchableOpacity
                     style={[
                       styles.modalChip,
-                      categorySlug === '' && styles.modalChipActive,
+                      draftCategorySlug === '' && styles.modalChipActive,
                     ]}
-                    onPress={() => {
-                      setCategorySlug('');
-                      setSubTypes([]);
-                    }}
+                    onPress={() => setDraftCategorySlug('')}
                   >
                     <Text
                       style={[
                         styles.modalChipText,
-                        categorySlug === '' && styles.modalChipTextActive,
+                        draftCategorySlug === '' && styles.modalChipTextActive,
                       ]}
                     >
                       Tất cả
                     </Text>
                   </TouchableOpacity>
                   {categories.map((cat) => {
-                    const active = categorySlug === cat.slug;
+                    const active = draftCategorySlug === cat.slug;
                     return (
                       <TouchableOpacity
                         key={cat.id}
                         style={[styles.modalChip, active && styles.modalChipActive]}
-                        onPress={() => {
-                          setCategorySlug(cat.slug);
-                          setSubTypes([]);
-                        }}
+                        onPress={() => setDraftCategorySlug(cat.slug)}
                       >
                         <Text
                           style={[
@@ -920,7 +938,7 @@ export default function HomeScreen() {
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={{ flex: 1 }}
-                    onPress={() => setFilterVisible(false)}
+                    onPress={handleApplyFilters}
                     activeOpacity={0.85}
                   >
                     <LinearGradient
@@ -1466,11 +1484,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: THEME.border,
-  },
-  modalChipWithIcon: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
   },
   modalChipActive: {
     backgroundColor: THEME.primarySoft,

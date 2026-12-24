@@ -1,4 +1,6 @@
-import { THEME } from '@/constants/theme';
+import { AppAlertModal, type AppAlertType } from '@/components/AppAlertModal';
+import { SakuraBackdrop } from '@/components/SakuraBackdrop';
+import { SAKURA_UI, THEME } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase';
 import {
@@ -11,6 +13,7 @@ import {
 } from '@/lib/utils';
 import type { Store, Subcategory } from '@/types/models';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -18,17 +21,31 @@ import {
   Alert,
   FlatList,
   Image,
+  KeyboardAvoidingView,
   Linking,
   NativeScrollEvent,
   NativeSyntheticEvent,
+  Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+
+interface StoreReview {
+  id: string;
+  store_id: string;
+  user_id: string;
+  author_name?: string | null;
+  rating: number;
+  comment: string;
+  created_at: string;
+}
 
 const normalizeText = (value?: string | null) =>
   (value ?? '').trim().toLowerCase();
@@ -40,13 +57,29 @@ export default function StoreDetailScreen() {
   const params = useLocalSearchParams<{ id?: string | string[] }>();
   const storeId = Array.isArray(params.id) ? params.id[0] : params.id;
 
-  const { favoriteIds, toggleFavorite } = useAuth();
+  const { session, favoriteIds, toggleFavorite } = useAuth();
 
   const [store, setStore] = useState<Store | null>(null);
   const [subcategories, setSubcategories] = useState<Subcategory[]>([]);
+  const [reviews, setReviews] = useState<StoreReview[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [photoIndex, setPhotoIndex] = useState(0);
+
+  const [rating, setRating] = useState<number>(5);
+  const [comment, setComment] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const [alertState, setAlertState] = useState<{
+    visible: boolean;
+    type: AppAlertType;
+    title: string;
+    message: string;
+  }>({ visible: false, type: 'info', title: '', message: '' });
+
+  const showAlert = (type: AppAlertType, title: string, message: string) => {
+    setAlertState({ visible: true, type, title, message });
+  };
 
   const loadDetail = useCallback(async () => {
     if (!supabase || !storeId) {
@@ -58,7 +91,7 @@ export default function StoreDetailScreen() {
     setLoading(true);
     setErrorMsg(null);
 
-    const [storeRes, subRes] = await Promise.all([
+    const [storeRes, subRes, reviewRes] = await Promise.all([
       supabase
         .from('stores')
         .select(`
@@ -73,6 +106,11 @@ export default function StoreDetailScreen() {
         .from('subcategories')
         .select('id, category_id, slug, name, icon')
         .eq('is_active', true),
+      supabase
+        .from('store_reviews')
+        .select('id, store_id, user_id, author_name, rating, comment, created_at')
+        .eq('store_id', storeId)
+        .order('created_at', { ascending: false }),
     ]);
 
     if (storeRes.error || !storeRes.data) {
@@ -112,6 +150,10 @@ export default function StoreDetailScreen() {
 
     if (subRes.data) {
       setSubcategories(subRes.data as Subcategory[]);
+    }
+
+    if (!reviewRes.error && reviewRes.data) {
+      setReviews(reviewRes.data as StoreReview[]);
     }
 
     setLoading(false);
@@ -164,6 +206,52 @@ export default function StoreDetailScreen() {
     setPhotoIndex(idx);
   };
 
+  const handleSubmitReview = async () => {
+    if (!supabase || !storeId) return;
+    const userId = session?.user?.id;
+    if (!userId) {
+      showAlert('warning', 'Cần đăng nhập', 'Vui lòng đăng nhập để đánh giá và bình luận.');
+      return;
+    }
+
+    const cleanComment = comment.trim();
+    if (!cleanComment) {
+      showAlert('warning', 'Thiếu nội dung', 'Hãy nhập bình luận trước khi gửi.');
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      const authorName =
+        session.user.user_metadata?.full_name ||
+        session.user.email?.split('@')[0] ||
+        'Thành viên';
+
+      const { error } = await supabase.from('store_reviews').insert({
+        store_id: storeId,
+        user_id: userId,
+        author_name: authorName,
+        rating,
+        comment: cleanComment,
+      });
+
+      if (error) throw error;
+
+      setComment('');
+      setRating(5);
+      await loadDetail();
+      showAlert('success', 'Đã gửi', 'Đánh giá và bình luận của bạn đã được lưu.');
+    } catch (err: unknown) {
+      showAlert(
+        'error',
+        'Gửi thất bại',
+        err instanceof Error && err.message ? err.message : 'Vui lòng thử lại.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const bottomPad = Math.max(insets.bottom, 14);
   const isFav = store ? favoriteIds.has(store.id) : false;
 
@@ -210,7 +298,7 @@ export default function StoreDetailScreen() {
 
   const photos = getStorePhotos(store);
   const areaText = formatAreaText(store);
-  const reviewCount = Number(store.review_count || 0);
+  const reviewCount = Math.max(Number(store.review_count || 0), reviews.length);
   const avgRating = Number(store.avg_rating || 0);
   const isClosed = store.status === 'closed';
 
@@ -232,212 +320,330 @@ export default function StoreDetailScreen() {
   });
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <View style={styles.topBar}>
-        <TouchableOpacity style={styles.iconBtn} onPress={handleBack} activeOpacity={0.75}>
-          <Ionicons name="arrow-back" size={22} color={THEME.text} />
-        </TouchableOpacity>
-        <Text style={styles.topBarTitle} numberOfLines={1}>
-          {store.name}
-        </Text>
-        {!isClosed ? (
-          <TouchableOpacity
-            style={[styles.iconBtn, isFav && styles.iconBtnFav]}
-            onPress={handleToggleFav}
-            activeOpacity={0.75}
-          >
-            <Ionicons
-              name={isFav ? 'heart' : 'heart-outline'}
-              size={21}
-              color={isFav ? THEME.primary : THEME.text}
-            />
+    <SakuraBackdrop>
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <View style={styles.topBar}>
+          <TouchableOpacity style={styles.iconBtn} onPress={handleBack} activeOpacity={0.75}>
+            <Ionicons name="arrow-back" size={22} color={THEME.text} />
           </TouchableOpacity>
-        ) : (
-          <View style={{ width: 40 }} />
-        )}
-      </View>
-
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 28 }}
-      >
-        <View style={styles.galleryWrap}>
-          {photos.length > 0 ? (
-            <>
-              <FlatList
-                data={photos}
-                keyExtractor={(uri, idx) => `${uri}-${idx}`}
-                horizontal
-                pagingEnabled
-                showsHorizontalScrollIndicator={false}
-                onMomentumScrollEnd={handleScrollEnd}
-                renderItem={({ item }) => (
-                  <Image
-                    source={{ uri: item }}
-                    style={{ width: screenWidth, height: 260 }}
-                    resizeMode="cover"
-                  />
-                )}
+          <Text style={styles.topBarTitle} numberOfLines={1}>
+            {store.name}
+          </Text>
+          {!isClosed ? (
+            <TouchableOpacity
+              style={[styles.iconBtn, isFav && styles.iconBtnFav]}
+              onPress={handleToggleFav}
+              activeOpacity={0.75}
+            >
+              <Ionicons
+                name={isFav ? 'heart' : 'heart-outline'}
+                size={21}
+                color={isFav ? THEME.primary : THEME.text}
               />
-              {photos.length > 1 && (
-                <View style={styles.photoCounter}>
-                  <Ionicons name="images-outline" size={12} color="#FFFFFF" />
-                  <Text style={styles.photoCounterText}>
-                    {photoIndex + 1}/{photos.length}
-                  </Text>
-                </View>
-              )}
-            </>
+            </TouchableOpacity>
           ) : (
-            <View style={styles.galleryPlaceholder}>
-              <View style={styles.placeholderCircle}>
-                <Text style={{ fontSize: 44 }}>{getStoreThumbEmoji(store)}</Text>
-              </View>
-              <Text style={styles.placeholderHint}>Chưa có ảnh thực tế</Text>
-            </View>
+            <View style={{ width: 40 }} />
           )}
         </View>
 
-        <View style={styles.body}>
-          <View style={styles.mainCard}>
-            <View style={styles.badgesRow}>
-              {isClosed && (
-                <View style={[styles.badge, styles.badgeErr]}>
-                  <Text style={styles.badgeErrText}>Đã đóng cửa</Text>
-                </View>
-              )}
-              {!!store.category_name && (
-                <View style={[styles.badge, styles.badgeCat]}>
-                  <Text style={styles.badgeCatText}>{store.category_name}</Text>
-                </View>
-              )}
-              {uniqueSubs.map((slug) => {
-                const sc = subMap[slug];
-                return (
-                  <View key={slug} style={[styles.badge, styles.badgeSub]}>
-                    <Text style={styles.badgeSubText}>
-                      {getCategoryEmoji(sc.icon)} {sc.name}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
-
-            <Text style={styles.storeName}>{store.name}</Text>
-
-            {reviewCount > 0 && (
-              <View style={styles.ratingRow}>
-                <Ionicons name="star" size={16} color={THEME.accent} />
-                <Text style={styles.ratingValue}>{formatRating(avgRating)}</Text>
-                <Text style={styles.ratingCount}>({reviewCount} đánh giá)</Text>
-              </View>
-            )}
-
-            {!!store.price_range && (
-              <View style={styles.pricePill}>
-                <Ionicons name="pricetag-outline" size={14} color={THEME.primary} />
-                <Text style={styles.priceText}>{store.price_range}</Text>
-              </View>
-            )}
-          </View>
-
-          <View style={styles.infoCard}>
-            <Text style={styles.sectionTitle}>Thông tin địa điểm</Text>
-
-            {!!areaText && (
-              <View style={styles.infoRow}>
-                <View style={styles.infoIconWrap}>
-                  <Ionicons name="map-outline" size={18} color={THEME.primary} />
-                </View>
-                <View style={styles.infoContent}>
-                  <Text style={styles.infoLabel}>Khu vực</Text>
-                  <Text style={styles.infoValue}>{areaText}</Text>
-                </View>
-              </View>
-            )}
-
-            <View style={styles.infoRow}>
-              <View style={styles.infoIconWrap}>
-                <Ionicons name="location-outline" size={18} color={THEME.primary} />
-              </View>
-              <View style={styles.infoContent}>
-                <Text style={styles.infoLabel}>Địa chỉ</Text>
-                <Text style={styles.infoValue}>{store.address_text}</Text>
-              </View>
-            </View>
-
-            {!!store.direction_note && (
-              <View style={styles.infoRow}>
-                <View style={[styles.infoIconWrap, { backgroundColor: THEME.accentSoft }]}>
-                  <Ionicons name="compass-outline" size={18} color="#B45309" />
-                </View>
-                <View style={styles.infoContent}>
-                  <Text style={styles.infoLabel}>Ghi chú tìm đường</Text>
-                  <Text style={styles.infoValue}>{store.direction_note}</Text>
-                </View>
-              </View>
-            )}
-
-            {!!store.opening_hours && (
-              <View style={styles.infoRow}>
-                <View style={styles.infoIconWrap}>
-                  <Ionicons name="time-outline" size={18} color={THEME.primary} />
-                </View>
-                <View style={styles.infoContent}>
-                  <Text style={styles.infoLabel}>Giờ mở cửa</Text>
-                  <Text style={styles.infoValue}>{store.opening_hours}</Text>
-                </View>
-              </View>
-            )}
-
-            {!!store.phone && (
-              <TouchableOpacity
-                style={styles.phoneRow}
-                activeOpacity={0.75}
-                onPress={() => handleCall(store.phone!)}
-              >
-                <View style={[styles.infoIconWrap, { backgroundColor: '#DCFCE7' }]}>
-                  <Ionicons name="call-outline" size={18} color={THEME.success} />
-                </View>
-                <View style={styles.infoContent}>
-                  <Text style={styles.infoLabel}>Số điện thoại</Text>
-                  <Text style={[styles.infoValue, { color: THEME.success, fontWeight: '700' }]}>
-                    {store.phone}
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={THEME.textMuted} />
-              </TouchableOpacity>
-            )}
-          </View>
-        </View>
-      </ScrollView>
-
-      <View style={[styles.bottomBar, { paddingBottom: bottomPad }]}>
-        {!!store.phone && (
-          <TouchableOpacity
-            style={styles.callBtn}
-            activeOpacity={0.85}
-            onPress={() => handleCall(store.phone!)}
-          >
-            <Ionicons name="call" size={18} color={THEME.primary} />
-            <Text style={styles.callBtnText}>Gọi</Text>
-          </TouchableOpacity>
-        )}
-        <TouchableOpacity
-          style={styles.directionBtn}
-          activeOpacity={0.85}
-          onPress={handleOpenDirections}
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          <Ionicons name="navigate" size={18} color="#FFFFFF" />
-          <Text style={styles.directionBtnText}>Chỉ đường Google Maps</Text>
-        </TouchableOpacity>
-      </View>
-    </SafeAreaView>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingBottom: 28 }}
+          >
+            <View style={styles.galleryWrap}>
+              {photos.length > 0 ? (
+                <>
+                  <FlatList
+                    data={photos}
+                    keyExtractor={(uri, idx) => `${uri}-${idx}`}
+                    horizontal
+                    pagingEnabled
+                    showsHorizontalScrollIndicator={false}
+                    onMomentumScrollEnd={handleScrollEnd}
+                    renderItem={({ item }) => (
+                      <Image
+                        source={{ uri: item }}
+                        style={{ width: screenWidth, height: 260 }}
+                        resizeMode="cover"
+                      />
+                    )}
+                  />
+                  {photos.length > 1 && (
+                    <View style={styles.photoCounter}>
+                      <Ionicons name="images-outline" size={12} color="#FFFFFF" />
+                      <Text style={styles.photoCounterText}>
+                        {photoIndex + 1}/{photos.length}
+                      </Text>
+                    </View>
+                  )}
+                </>
+              ) : (
+                <View style={styles.galleryPlaceholder}>
+                  <View style={styles.placeholderCircle}>
+                    <Text style={{ fontSize: 44 }}>{getStoreThumbEmoji(store)}</Text>
+                  </View>
+                  <Text style={styles.placeholderHint}>Chưa có ảnh thực tế</Text>
+                </View>
+              )}
+            </View>
+
+            <View style={styles.body}>
+              <View style={styles.mainCard}>
+                <View style={styles.badgesRow}>
+                  {isClosed && (
+                    <View style={[styles.badge, styles.badgeErr]}>
+                      <Text style={styles.badgeErrText}>Đã đóng cửa</Text>
+                    </View>
+                  )}
+                  {!!store.category_name && (
+                    <View style={[styles.badge, styles.badgeCat]}>
+                      <Text style={styles.badgeCatText}>{store.category_name}</Text>
+                    </View>
+                  )}
+                  {uniqueSubs.map((slug) => {
+                    const sc = subMap[slug];
+                    return (
+                      <View key={slug} style={[styles.badge, styles.badgeSub]}>
+                        <Text style={styles.badgeSubText}>
+                          {getCategoryEmoji(sc.icon)} {sc.name}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </View>
+
+                <Text style={styles.storeName}>{store.name}</Text>
+
+                {reviewCount > 0 && (
+                  <View style={styles.ratingRow}>
+                    <Ionicons name="star" size={16} color={THEME.accent} />
+                    <Text style={styles.ratingValue}>{formatRating(avgRating)}</Text>
+                    <Text style={styles.ratingCount}>({reviewCount} đánh giá)</Text>
+                  </View>
+                )}
+
+                {!!store.price_range && (
+                  <View style={styles.pricePill}>
+                    <Ionicons name="pricetag-outline" size={14} color={THEME.primary} />
+                    <Text style={styles.priceText}>{store.price_range}</Text>
+                  </View>
+                )}
+              </View>
+
+              <View style={styles.infoCard}>
+                <Text style={styles.sectionTitle}>Thông tin địa điểm</Text>
+
+                {!!areaText && (
+                  <View style={styles.infoRow}>
+                    <View style={styles.infoIconWrap}>
+                      <Ionicons name="map-outline" size={18} color={THEME.primary} />
+                    </View>
+                    <View style={styles.infoContent}>
+                      <Text style={styles.infoLabel}>Khu vực</Text>
+                      <Text style={styles.infoValue}>{areaText}</Text>
+                    </View>
+                  </View>
+                )}
+
+                <View style={styles.infoRow}>
+                  <View style={styles.infoIconWrap}>
+                    <Ionicons name="location-outline" size={18} color={THEME.primary} />
+                  </View>
+                  <View style={styles.infoContent}>
+                    <Text style={styles.infoLabel}>Địa chỉ</Text>
+                    <Text style={styles.infoValue}>{store.address_text}</Text>
+                  </View>
+                </View>
+
+                {!!store.direction_note && (
+                  <View style={styles.infoRow}>
+                    <View style={[styles.infoIconWrap, { backgroundColor: THEME.accentSoft }]}>
+                      <Ionicons name="compass-outline" size={18} color="#B45309" />
+                    </View>
+                    <View style={styles.infoContent}>
+                      <Text style={styles.infoLabel}>Ghi chú tìm đường</Text>
+                      <Text style={styles.infoValue}>{store.direction_note}</Text>
+                    </View>
+                  </View>
+                )}
+
+                {!!store.opening_hours && (
+                  <View style={styles.infoRow}>
+                    <View style={styles.infoIconWrap}>
+                      <Ionicons name="time-outline" size={18} color={THEME.primary} />
+                    </View>
+                    <View style={styles.infoContent}>
+                      <Text style={styles.infoLabel}>Giờ mở cửa</Text>
+                      <Text style={styles.infoValue}>{store.opening_hours}</Text>
+                    </View>
+                  </View>
+                )}
+
+                {!!store.phone && (
+                  <TouchableOpacity
+                    style={styles.phoneRow}
+                    activeOpacity={0.75}
+                    onPress={() => handleCall(store.phone!)}
+                  >
+                    <View style={[styles.infoIconWrap, { backgroundColor: '#DCFCE7' }]}>
+                      <Ionicons name="call-outline" size={18} color={THEME.success} />
+                    </View>
+                    <View style={styles.infoContent}>
+                      <Text style={styles.infoLabel}>Số điện thoại</Text>
+                      <Text style={[styles.infoValue, { color: THEME.success, fontWeight: '700' }]}>
+                        {store.phone}
+                      </Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color={THEME.textMuted} />
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              <View style={styles.infoCard}>
+                <Text style={styles.sectionTitle}>Đánh giá &amp; bình luận</Text>
+
+                <View style={styles.starRow}>
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <TouchableOpacity
+                      key={star}
+                      onPress={() => setRating(star)}
+                      hitSlop={6}
+                    >
+                      <Ionicons
+                        name={star <= rating ? 'star' : 'star-outline'}
+                        size={28}
+                        color={THEME.accent}
+                      />
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                <TextInput
+                  style={styles.reviewInput}
+                  placeholder="Chia sẻ trải nghiệm của bạn về quán..."
+                  placeholderTextColor={THEME.textMuted}
+                  value={comment}
+                  onChangeText={setComment}
+                  multiline
+                  numberOfLines={3}
+                />
+
+                <TouchableOpacity
+                  onPress={handleSubmitReview}
+                  disabled={submitting}
+                  activeOpacity={0.85}
+                >
+                  <LinearGradient
+                    colors={[THEME.primaryStart, THEME.primaryEnd]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={styles.submitReviewBtn}
+                  >
+                    {submitting ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <Text style={styles.submitReviewText}>Gửi đánh giá</Text>
+                    )}
+                  </LinearGradient>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.infoCard}>
+                <Text style={styles.sectionTitle}>Bình luận ({reviews.length})</Text>
+                {reviews.length === 0 ? (
+                  <Text style={styles.muted}>
+                    Chưa có bình luận nào. Hãy là người đầu tiên chia sẻ!
+                  </Text>
+                ) : (
+                  <View style={{ gap: 10 }}>
+                    {reviews.map((item) => (
+                      <Pressable
+                        key={item.id}
+                        style={({ pressed }) => [
+                          styles.reviewTile,
+                          pressed && { opacity: 0.9 },
+                        ]}
+                        onPress={() =>
+                          router.push({
+                            pathname: '/store/review/[reviewId]',
+                            params: {
+                              reviewId: item.id,
+                              storeName: store.name,
+                              authorName: item.author_name || 'Thành viên',
+                              rating: String(item.rating),
+                              comment: item.comment,
+                              createdAt: item.created_at,
+                            },
+                          } as never)
+                        }
+                      >
+                        <View style={styles.reviewHeader}>
+                          <Text style={styles.reviewAuthor}>
+                            {item.author_name || 'Thành viên'}
+                          </Text>
+                          <View style={styles.reviewStars}>
+                            <Ionicons name="star" size={13} color={THEME.accent} />
+                            <Text style={styles.reviewStarText}>{item.rating}/5</Text>
+                          </View>
+                        </View>
+                        <Text style={styles.reviewComment} numberOfLines={2}>
+                          {item.comment}
+                        </Text>
+                        <View style={styles.reviewFooter}>
+                          <Text style={styles.reviewDate}>
+                            {new Date(item.created_at).toLocaleDateString('vi-VN')}
+                          </Text>
+                          <Text style={styles.openCardHint}>Xem thẻ riêng ›</Text>
+                        </View>
+                      </Pressable>
+                    ))}
+                  </View>
+                )}
+              </View>
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+
+        <View style={[styles.bottomBar, { paddingBottom: bottomPad }]}>
+          {!!store.phone && (
+            <TouchableOpacity
+              style={styles.callBtn}
+              activeOpacity={0.85}
+              onPress={() => handleCall(store.phone!)}
+            >
+              <Ionicons name="call" size={18} color={THEME.primary} />
+              <Text style={styles.callBtnText}>Gọi</Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity
+            style={styles.directionBtn}
+            activeOpacity={0.85}
+            onPress={handleOpenDirections}
+          >
+            <Ionicons name="navigate" size={18} color="#FFFFFF" />
+            <Text style={styles.directionBtnText}>Chỉ đường Google Maps</Text>
+          </TouchableOpacity>
+        </View>
+
+        <AppAlertModal
+          visible={alertState.visible}
+          type={alertState.type}
+          title={alertState.title}
+          message={alertState.message}
+          onClose={() => setAlertState((prev) => ({ ...prev, visible: false }))}
+        />
+      </SafeAreaView>
+    </SakuraBackdrop>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: THEME.bg },
+  safe: { flex: 1, backgroundColor: 'transparent' },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -540,12 +746,12 @@ const styles = StyleSheet.create({
   },
   body: { padding: 14, gap: 12 },
   mainCard: {
-    backgroundColor: THEME.surface,
-    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.96)',
+    borderRadius: SAKURA_UI.cardRadius,
     padding: 16,
     gap: 10,
     borderWidth: 1,
-    borderColor: THEME.border,
+    borderColor: '#FAE4EE',
   },
   badgesRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
@@ -606,12 +812,12 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
   infoCard: {
-    backgroundColor: THEME.surface,
-    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.96)',
+    borderRadius: SAKURA_UI.cardRadius,
     padding: 16,
     gap: 14,
     borderWidth: 1,
-    borderColor: THEME.border,
+    borderColor: '#FAE4EE',
   },
   sectionTitle: {
     fontSize: 16,
@@ -643,6 +849,40 @@ const styles = StyleSheet.create({
     color: THEME.text,
     fontWeight: '500',
   },
+  starRow: { flexDirection: 'row', gap: 8 },
+  reviewInput: {
+    backgroundColor: THEME.surfaceAlt,
+    borderRadius: 16,
+    padding: 12,
+    minHeight: 80,
+    textAlignVertical: 'top',
+    borderWidth: 1,
+    borderColor: THEME.border,
+    color: THEME.text,
+    fontSize: 14,
+  },
+  submitReviewBtn: {
+    paddingVertical: 12,
+    borderRadius: SAKURA_UI.pillRadius,
+    alignItems: 'center',
+  },
+  submitReviewText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
+  reviewTile: {
+    backgroundColor: '#FFF8FB',
+    borderRadius: 16,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#F6DCE8',
+    gap: 6,
+  },
+  reviewHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  reviewAuthor: { fontSize: 14, fontWeight: '700', color: THEME.text },
+  reviewStars: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  reviewStarText: { fontSize: 12, fontWeight: '700', color: THEME.text },
+  reviewComment: { fontSize: 13.5, lineHeight: 19, color: THEME.text },
+  reviewFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  reviewDate: { fontSize: 11.5, color: THEME.textMuted },
+  openCardHint: { fontSize: 12, fontWeight: '700', color: THEME.primary },
   bottomBar: {
     flexDirection: 'row',
     alignItems: 'center',
