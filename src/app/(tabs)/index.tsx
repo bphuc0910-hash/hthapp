@@ -418,65 +418,31 @@ export default function HomeScreen() {
                 resizeMode="cover"
               />
             </View>
-            <View style={styles.brandTextWrap}>
-              <Text style={styles.brandTitle}>HTH</Text>
-              <View style={styles.subtitleRow}>
-                <Ionicons name="location-sharp" size={12} color={THEME.primary} />
-                <Text style={styles.brandSubtitle} numberOfLines={1}>
-                  {gpsCoords
-                    ? 'Đang gợi ý quanh vị trí của bạn'
-                    : 'Ăn vặt, đồ cá nhân & thuê váy'}
-                </Text>
-              </View>
-            </View>
-            <TouchableOpacity
-              style={[styles.gpsBtn, gpsCoords && styles.gpsBtnActive]}
-              onPress={gpsCoords ? handleClearGps : handleUseGps}
-              disabled={locLoading}
-              activeOpacity={0.82}
-            >
-              {locLoading ? (
-                <ActivityIndicator size="small" color={THEME.primary} />
-              ) : (
-                <>
-                  <Ionicons
-                    name={gpsCoords ? 'locate' : 'locate-outline'}
-                    size={15}
-                    color={THEME.primary}
-                  />
-                  <Text
-                    style={[styles.gpsBtnText, gpsCoords && styles.gpsBtnTextActive]}
-                  >
-                    {gpsCoords ? 'Tắt GPS' : 'Gần tôi'}
-                  </Text>
-                </>
-              )}
-            </TouchableOpacity>
-          </View>
 
-          <View style={styles.searchWrap}>
-            <Ionicons name="search-outline" size={20} color="#634B57" />
-            <TextInput
-              style={styles.searchInput}
-              placeholder="Tìm tên quán, món ăn, đường, phường..."
-              placeholderTextColor="#9D8390"
-              value={keyword}
-              onChangeText={setKeyword}
-              returnKeyType="search"
-            />
-            {keyword.length > 0 && (
-              <TouchableOpacity onPress={() => setKeyword('')} hitSlop={8}>
-                <Ionicons name="close-circle" size={18} color="#B593A3" />
+            <View style={styles.searchWrap}>
+              <Ionicons name="search-outline" size={19} color="#634B57" />
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Tìm tên quán, món ăn, đường, phường..."
+                placeholderTextColor="#9D8390"
+                value={keyword}
+                onChangeText={setKeyword}
+                returnKeyType="search"
+              />
+              {keyword.length > 0 && (
+                <TouchableOpacity onPress={() => setKeyword('')} hitSlop={8}>
+                  <Ionicons name="close-circle" size={18} color="#B593A3" />
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity
+                style={styles.filterBtn}
+                onPress={() => setFilterVisible(true)}
+                activeOpacity={0.8}
+                hitSlop={6}
+              >
+                <Ionicons name="options-outline" size={17} color={THEME.primary} />
               </TouchableOpacity>
-            )}
-            <TouchableOpacity
-              style={styles.filterBtn}
-              onPress={() => setFilterVisible(true)}
-              activeOpacity={0.8}
-              hitSlop={6}
-            >
-              <Ionicons name="options-outline" size={17} color={THEME.primary} />
-            </TouchableOpacity>
+            </View>
           </View>
 
           <ScrollView
@@ -659,15 +625,24 @@ export default function HomeScreen() {
                   sortBy === 'distance' && gpsCoords && styles.sortPillActive,
                 ]}
                 onPress={handleSortDistance}
+                disabled={locLoading}
                 activeOpacity={0.8}
               >
-                <Ionicons
-                  name="time-outline"
-                  size={12}
-                  color={
-                    sortBy === 'distance' && gpsCoords ? THEME.primary : '#8F7783'
-                  }
-                />
+                {locLoading ? (
+                  <ActivityIndicator
+                    size="small"
+                    color={THEME.primary}
+                    style={styles.sortSpinner}
+                  />
+                ) : (
+                  <Ionicons
+                    name="time-outline"
+                    size={12}
+                    color={
+                      sortBy === 'distance' && gpsCoords ? THEME.primary : '#8F7783'
+                    }
+                  />
+                )}
                 <Text
                   style={[
                     styles.sortPillText,
@@ -729,7 +704,10 @@ export default function HomeScreen() {
             data={stores}
             keyExtractor={(item) => item.id}
             renderItem={renderStoreItem}
-            contentContainerStyle={styles.listContent}
+            contentContainerStyle={[
+              styles.listContent,
+              stores.length === 0 && styles.listContentEmpty,
+            ]}
             showsVerticalScrollIndicator={false}
             refreshControl={
               <RefreshControl
@@ -782,154 +760,182 @@ export default function HomeScreen() {
           />
         )}
 
-        {/* Modal lọc nhanh từ nút sliders */}
+        {/* Modal lọc nhanh ở chính giữa màn hình */}
         <Modal
           visible={filterVisible}
           transparent
           animationType="fade"
+          statusBarTranslucent
           onRequestClose={() => setFilterVisible(false)}
         >
-          <Pressable
-            style={styles.modalBackdrop}
-            onPress={() => setFilterVisible(false)}
-          >
-            <Pressable style={styles.modalSheet} onPress={() => {}}>
-              <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Bộ lọc nhanh</Text>
-                <TouchableOpacity
-                  onPress={() => setFilterVisible(false)}
-                  hitSlop={8}
-                >
-                  <Ionicons name="close" size={22} color={THEME.textMuted} />
-                </TouchableOpacity>
-              </View>
+          <View style={styles.modalBackdrop}>
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={() => setFilterVisible(false)}
+            />
+            <View style={styles.modalSheet}>
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                bounces={false}
+                contentContainerStyle={styles.modalScrollContent}
+              >
+                <View style={styles.modalHeader}>
+                  <Text style={styles.modalTitle}>Bộ lọc nhanh</Text>
+                  <TouchableOpacity
+                    onPress={() => setFilterVisible(false)}
+                    hitSlop={8}
+                  >
+                    <Ionicons name="close" size={22} color={THEME.textMuted} />
+                  </TouchableOpacity>
+                </View>
 
-              <Text style={styles.modalLabel}>Sắp xếp theo</Text>
-              <View style={styles.modalRowWrap}>
-                <TouchableOpacity
-                  style={[
-                    styles.modalChip,
-                    sortBy === 'default' && styles.modalChipActive,
-                  ]}
-                  onPress={() => setSortBy('default')}
-                >
-                  <Text
+                <Text style={styles.modalLabel}>Sắp xếp theo</Text>
+                <View style={styles.modalRowWrap}>
+                  <TouchableOpacity
                     style={[
-                      styles.modalChipText,
-                      sortBy === 'default' && styles.modalChipTextActive,
+                      styles.modalChip,
+                      sortBy === 'default' && styles.modalChipActive,
                     ]}
+                    onPress={() => setSortBy('default')}
                   >
-                    Mặc định
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[
-                    styles.modalChip,
-                    sortBy === 'distance' && gpsCoords && styles.modalChipActive,
-                  ]}
-                  onPress={() => {
-                    handleSortDistance();
-                    setFilterVisible(false);
-                  }}
-                >
-                  <Text
+                    <Text
+                      style={[
+                        styles.modalChipText,
+                        sortBy === 'default' && styles.modalChipTextActive,
+                      ]}
+                    >
+                      Mặc định
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
                     style={[
-                      styles.modalChipText,
-                      sortBy === 'distance' &&
-                        gpsCoords &&
-                        styles.modalChipTextActive,
+                      styles.modalChip,
+                      sortBy === 'distance' && gpsCoords && styles.modalChipActive,
                     ]}
+                    onPress={() => {
+                      handleSortDistance();
+                      setFilterVisible(false);
+                    }}
                   >
-                    Gần nhất (GPS)
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[
-                    styles.modalChip,
-                    sortBy === 'rating' && styles.modalChipActive,
-                  ]}
-                  onPress={() => setSortBy('rating')}
-                >
-                  <Text
+                    <Text
+                      style={[
+                        styles.modalChipText,
+                        sortBy === 'distance' &&
+                          gpsCoords &&
+                          styles.modalChipTextActive,
+                      ]}
+                    >
+                      Gần nhất (GPS)
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
                     style={[
-                      styles.modalChipText,
-                      sortBy === 'rating' && styles.modalChipTextActive,
+                      styles.modalChip,
+                      sortBy === 'rating' && styles.modalChipActive,
                     ]}
+                    onPress={() => setSortBy('rating')}
                   >
-                    Đánh giá cao
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              <Text style={styles.modalLabel}>Danh mục</Text>
-              <View style={styles.modalRowWrap}>
-                <TouchableOpacity
-                  style={[
-                    styles.modalChip,
-                    categorySlug === '' && styles.modalChipActive,
-                  ]}
-                  onPress={() => {
-                    setCategorySlug('');
-                    setSubTypes([]);
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.modalChipText,
-                      categorySlug === '' && styles.modalChipTextActive,
-                    ]}
-                  >
-                    Tất cả
-                  </Text>
-                </TouchableOpacity>
-                {categories.map((cat) => {
-                  const active = categorySlug === cat.slug;
-                  return (
+                    <Text
+                      style={[
+                        styles.modalChipText,
+                        sortBy === 'rating' && styles.modalChipTextActive,
+                      ]}
+                    >
+                      Đánh giá cao
+                    </Text>
+                  </TouchableOpacity>
+                  {gpsCoords && (
                     <TouchableOpacity
-                      key={cat.id}
-                      style={[styles.modalChip, active && styles.modalChipActive]}
+                      style={[
+                        styles.modalChip,
+                        styles.modalChipActive,
+                        styles.modalChipWithIcon,
+                      ]}
                       onPress={() => {
-                        setCategorySlug(cat.slug);
-                        setSubTypes([]);
+                        handleClearGps();
+                        setFilterVisible(false);
                       }}
                     >
-                      <Text
-                        style={[
-                          styles.modalChipText,
-                          active && styles.modalChipTextActive,
-                        ]}
-                      >
-                        {getCategoryEmoji(cat.icon)} {cat.name}
-                      </Text>
+                      <Ionicons
+                        name="close-circle-outline"
+                        size={14}
+                        color={THEME.primary}
+                      />
+                      <Text style={styles.modalChipTextActive}>Tắt GPS</Text>
                     </TouchableOpacity>
-                  );
-                })}
-              </View>
+                  )}
+                </View>
 
-              <View style={styles.modalActions}>
-                <TouchableOpacity
-                  style={styles.modalResetBtn}
-                  onPress={handleResetFilters}
-                >
-                  <Text style={styles.modalResetText}>Xóa bộ lọc</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={{ flex: 1 }}
-                  onPress={() => setFilterVisible(false)}
-                  activeOpacity={0.85}
-                >
-                  <LinearGradient
-                    colors={[THEME.primaryStart, THEME.primaryEnd]}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 0 }}
-                    style={styles.modalApplyBtn}
+                <Text style={styles.modalLabel}>Danh mục</Text>
+                <View style={styles.modalRowWrap}>
+                  <TouchableOpacity
+                    style={[
+                      styles.modalChip,
+                      categorySlug === '' && styles.modalChipActive,
+                    ]}
+                    onPress={() => {
+                      setCategorySlug('');
+                      setSubTypes([]);
+                    }}
                   >
-                    <Text style={styles.modalApplyText}>Áp dụng</Text>
-                  </LinearGradient>
-                </TouchableOpacity>
-              </View>
-            </Pressable>
-          </Pressable>
+                    <Text
+                      style={[
+                        styles.modalChipText,
+                        categorySlug === '' && styles.modalChipTextActive,
+                      ]}
+                    >
+                      Tất cả
+                    </Text>
+                  </TouchableOpacity>
+                  {categories.map((cat) => {
+                    const active = categorySlug === cat.slug;
+                    return (
+                      <TouchableOpacity
+                        key={cat.id}
+                        style={[styles.modalChip, active && styles.modalChipActive]}
+                        onPress={() => {
+                          setCategorySlug(cat.slug);
+                          setSubTypes([]);
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.modalChipText,
+                            active && styles.modalChipTextActive,
+                          ]}
+                        >
+                          {getCategoryEmoji(cat.icon)} {cat.name}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <View style={styles.modalActions}>
+                  <TouchableOpacity
+                    style={styles.modalResetBtn}
+                    onPress={handleResetFilters}
+                  >
+                    <Text style={styles.modalResetText}>Xóa bộ lọc</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={{ flex: 1 }}
+                    onPress={() => setFilterVisible(false)}
+                    activeOpacity={0.85}
+                  >
+                    <LinearGradient
+                      colors={[THEME.primaryStart, THEME.primaryEnd]}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                      style={styles.modalApplyBtn}
+                    >
+                      <Text style={styles.modalApplyText}>Áp dụng</Text>
+                    </LinearGradient>
+                  </TouchableOpacity>
+                </View>
+              </ScrollView>
+            </View>
+          </View>
         </Modal>
       </SafeAreaView>
     </SakuraBackdrop>
@@ -961,67 +967,17 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
   },
   logo: { width: '100%', height: '100%' },
-  brandTextWrap: { flex: 1 },
-  brandTitle: {
-    fontSize: 24,
-    lineHeight: 28,
-    fontWeight: '900',
-    color: THEME.primary,
-    letterSpacing: 0.4,
-    includeFontPadding: false,
-  },
-  subtitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    marginTop: 1,
-  },
-  brandSubtitle: {
-    flex: 1,
-    fontSize: 12,
-    lineHeight: 16,
-    color: '#5C3B4B',
-    fontWeight: '500',
-    includeFontPadding: false,
-  },
-  gpsBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-    borderRadius: SAKURA_UI.pillRadius,
-    borderWidth: 1,
-    borderColor: '#F3CBD9',
-    backgroundColor: 'rgba(255, 250, 252, 0.92)',
-    elevation: 2,
-    shadowColor: THEME.shadow,
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-  },
-  gpsBtnActive: {
-    backgroundColor: 'rgba(255, 240, 246, 0.95)',
-    borderColor: '#F09CC0',
-  },
-  gpsBtnText: {
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: '700',
-    color: THEME.primary,
-    includeFontPadding: false,
-  },
-  gpsBtnTextActive: { color: '#B91C5C' },
   searchWrap: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
     backgroundColor: 'rgba(255, 255, 255, 0.94)',
     borderWidth: 1,
     borderColor: 'rgba(244, 207, 224, 0.85)',
     borderRadius: SAKURA_UI.inputRadius,
-    paddingLeft: 14,
-    paddingRight: 7,
+    paddingLeft: 12,
+    paddingRight: 6,
     height: 48,
     elevation: 3,
     shadowColor: THEME.shadow,
@@ -1142,6 +1098,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFF0F6',
     borderColor: '#EF8DB7',
   },
+  sortSpinner: {
+    width: 12,
+    height: 12,
+    transform: [{ scale: 0.65 }],
+  },
   sortPillText: {
     fontSize: 11,
     lineHeight: 15,
@@ -1153,8 +1114,12 @@ const styles = StyleSheet.create({
   listContent: {
     paddingHorizontal: 14,
     paddingTop: 10,
-    paddingBottom: 110,
+    paddingBottom: 36,
     gap: 14,
+  },
+  listContentEmpty: {
+    flexGrow: 1,
+    justifyContent: 'center',
   },
   card: {
     position: 'relative',
@@ -1448,18 +1413,30 @@ const styles = StyleSheet.create({
   footerLoader: { paddingVertical: 18, alignItems: 'center' },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(38, 24, 32, 0.35)',
-    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(38, 24, 32, 0.38)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 28,
   },
   modalSheet: {
+    width: '100%',
+    maxWidth: 420,
+    maxHeight: '85%',
     backgroundColor: '#FFF9FC',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 18,
-    paddingBottom: 28,
-    gap: 12,
-    borderTopWidth: 1,
+    borderRadius: SAKURA_UI.cardRadius,
+    borderWidth: 1,
     borderColor: THEME.border,
+    overflow: 'hidden',
+    elevation: 10,
+    shadowColor: THEME.shadow,
+    shadowOpacity: 0.22,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 8 },
+  },
+  modalScrollContent: {
+    padding: 20,
+    gap: 12,
   },
   modalHeader: {
     flexDirection: 'row',
@@ -1489,6 +1466,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: THEME.border,
+  },
+  modalChipWithIcon: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   modalChipActive: {
     backgroundColor: THEME.primarySoft,
