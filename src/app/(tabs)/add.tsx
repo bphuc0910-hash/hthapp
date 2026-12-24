@@ -1,10 +1,11 @@
 import { AppAlertModal, type AppAlertType } from '@/components/AppAlertModal';
 import { SakuraBackdrop } from '@/components/SakuraBackdrop';
-import { THEME } from '@/constants/theme';
+import { SAKURA_UI, THEME } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
+import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
@@ -283,33 +284,42 @@ export default function AddStoreScreen() {
 
   if (!session) {
     return (
-      <View
-        style={[
-          styles.emptyContainer,
-          { paddingTop: insets.top + 16, paddingBottom: 24 },
-        ]}
-      >
-        <SakuraBackdrop />
-        <View style={styles.emptyCard}>
-          <View style={styles.iconWrap}>
-            <Ionicons name="add-circle" size={38} color={THEME.primary} />
-          </View>
-          <Text style={styles.emptyTitle}>Thêm quán mới</Text>
-          <Text style={styles.emptySubtitle}>
-            Đăng nhập để thêm quán ăn ngon, tiệm cafe và shop váy xinh bạn yêu
-            thích nhé.
-          </Text>
-          <Pressable
-            style={({ pressed }) => [
-              styles.primaryBtn,
-              pressed && { opacity: 0.9, transform: [{ scale: 0.98 }] },
+      <View style={styles.flex}>
+        <SakuraBackdrop>
+          <View
+            style={[
+              styles.emptyContainer,
+              { paddingTop: insets.top + 16, paddingBottom: 20 },
             ]}
-            onPress={() => router.push('/(tabs)/account')}
           >
-            <Ionicons name="log-in-outline" size={18} color="#FFFFFF" />
-            <Text style={styles.primaryBtnText}>Đăng nhập ngay</Text>
-          </Pressable>
-        </View>
+            <View style={styles.emptyCard}>
+              <View style={styles.iconWrap}>
+                <Ionicons name="add-circle" size={38} color={THEME.primary} />
+              </View>
+              <Text style={styles.emptyTitle}>Thêm quán mới</Text>
+              <Text style={styles.emptySubtitle}>
+                Đăng nhập để thêm quán ăn ngon, tiệm cafe và shop váy xinh bạn yêu
+                thích nhé.
+              </Text>
+              <Pressable
+                style={({ pressed }) => [
+                  pressed && { opacity: 0.9, transform: [{ scale: 0.98 }] },
+                ]}
+                onPress={() => router.push('/(tabs)/account')}
+              >
+                <LinearGradient
+                  colors={[THEME.primaryStart, THEME.primaryEnd]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.primaryBtn}
+                >
+                  <Ionicons name="log-in-outline" size={18} color="#FFFFFF" />
+                  <Text style={styles.primaryBtnText}>Đăng nhập ngay</Text>
+                </LinearGradient>
+              </Pressable>
+            </View>
+          </View>
+        </SakuraBackdrop>
         <AppAlertModal
           visible={alertState.visible}
           type={alertState.type}
@@ -322,144 +332,167 @@ export default function AddStoreScreen() {
   }
 
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <SakuraBackdrop />
-      <ScrollView
-        style={styles.container}
-        contentContainerStyle={{
-          paddingTop: insets.top + 16,
-          paddingBottom: insets.bottom + 36,
-          paddingHorizontal: 16,
-        }}
-        keyboardShouldPersistTaps="handled"
-      >
-        <Text style={styles.headerTitle}>Thêm quán mới</Text>
-        <Text style={styles.headerSubtitle}>
-          Chia sẻ địa điểm ăn uống hoặc mua sắm chất lượng cho mọi người.
-        </Text>
-
-        <View style={styles.formCard}>
-          <Text style={styles.label}>Tên quán *</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Ví dụ: Tiệm bánh Nắng Ấm"
-            placeholderTextColor={THEME.textMuted}
-            value={name}
-            onChangeText={setName}
-          />
-
-          <Text style={styles.label}>Danh mục</Text>
-          <View style={styles.chipRow}>
-            {CATEGORIES.map((item) => {
-              const active = category === item;
-              return (
-                <Pressable
-                  key={item}
-                  style={[styles.chip, active && styles.chipActive]}
-                  onPress={() => setCategory(item)}
-                >
-                  <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                    {item}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <Text style={styles.label}>Địa chỉ *</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Số nhà, đường, phường/xã, quận/huyện"
-            placeholderTextColor={THEME.textMuted}
-            value={address}
-            onChangeText={setAddress}
-          />
-
-          <Text style={styles.label}>Khoảng giá</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Ví dụ: 35k - 80k"
-            placeholderTextColor={THEME.textMuted}
-            value={priceRange}
-            onChangeText={setPriceRange}
-          />
-
-          <Text style={styles.label}>Ghi chú / món nổi bật</Text>
-          <TextInput
-            style={[styles.input, styles.textArea]}
-            placeholder="Mô tả ngắn gọn về không gian, món ngon..."
-            placeholderTextColor={THEME.textMuted}
-            value={description}
-            onChangeText={setDescription}
-            multiline
-            numberOfLines={3}
-          />
-
-          <View style={styles.photoHeaderRow}>
-            <Text style={styles.label}>
-              Ảnh quán ({selectedPhotos.length}/{MAX_PHOTOS})
-            </Text>
-            <Pressable
-              style={styles.pickBtn}
-              onPress={handlePickPhotos}
-              disabled={submitting || selectedPhotos.length >= MAX_PHOTOS}
-            >
-              <Ionicons name="images-outline" size={16} color={THEME.primary} />
-              <Text style={styles.pickBtnText}>Chọn ảnh</Text>
-            </Pressable>
-          </View>
-
-          {selectedPhotos.length > 0 && (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.photoStrip}
-            >
-              {selectedPhotos.map((photo, index) => (
-                <View key={`${photo.uri}-${index}`} style={styles.photoTile}>
-                  <Image source={{ uri: photo.uri }} style={styles.photoImg} />
-                  <Pressable
-                    style={styles.removePhotoBtn}
-                    onPress={() => handleRemovePhoto(index)}
-                  >
-                    <Ionicons name="close" size={14} color="#FFFFFF" />
-                  </Pressable>
-                </View>
-              ))}
-            </ScrollView>
-          )}
-
-          <Pressable style={styles.gpsBtn} onPress={handleGetLocation}>
-            {locating ? (
-              <ActivityIndicator size="small" color={THEME.primary} />
-            ) : (
-              <Ionicons name="location-outline" size={18} color={THEME.primary} />
-            )}
-            <Text style={styles.gpsBtnText}>
-              {latitude !== null && longitude !== null
-                ? `Đã ghim GPS (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`
-                : 'Lấy vị trí GPS hiện tại'}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            style={styles.submitBtn}
-            onPress={handleSubmit}
-            disabled={submitting}
+    <View style={styles.flex}>
+      <SakuraBackdrop>
+        <KeyboardAvoidingView
+          style={styles.transparentFlex}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <ScrollView
+            style={styles.container}
+            contentContainerStyle={[
+              styles.scrollContent,
+              {
+                paddingTop: insets.top + 16,
+                paddingBottom: 20,
+              },
+            ]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
           >
-            {submitting ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : (
-              <Text style={styles.submitBtnText}>
-                {uploadStatus || 'Lưu quán mới'}
-              </Text>
-            )}
-          </Pressable>
-        </View>
-      </ScrollView>
+            <Text style={styles.headerTitle}>Thêm quán mới</Text>
+            <Text style={styles.headerSubtitle}>
+              Chia sẻ địa điểm ăn uống hoặc mua sắm chất lượng cho mọi người.
+            </Text>
+
+            <View style={styles.formCard}>
+              <Text style={styles.label}>Tên quán *</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Ví dụ: Tiệm bánh Nắng Ấm"
+                placeholderTextColor={THEME.textMuted}
+                value={name}
+                onChangeText={setName}
+              />
+
+              <Text style={styles.label}>Danh mục</Text>
+              <View style={styles.chipRow}>
+                {CATEGORIES.map((item) => {
+                  const active = category === item;
+                  return (
+                    <Pressable key={item} onPress={() => setCategory(item)}>
+                      {active ? (
+                        <LinearGradient
+                          colors={[THEME.primaryStart, THEME.primaryEnd]}
+                          start={{ x: 0, y: 0 }}
+                          end={{ x: 1, y: 0 }}
+                          style={[styles.chip, styles.chipActive]}
+                        >
+                          <Text style={styles.chipTextActive}>{item}</Text>
+                        </LinearGradient>
+                      ) : (
+                        <View style={styles.chip}>
+                          <Text style={styles.chipText}>{item}</Text>
+                        </View>
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <Text style={styles.label}>Địa chỉ *</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Số nhà, đường, phường/xã, quận/huyện"
+                placeholderTextColor={THEME.textMuted}
+                value={address}
+                onChangeText={setAddress}
+              />
+
+              <Text style={styles.label}>Khoảng giá</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Ví dụ: 35k - 80k"
+                placeholderTextColor={THEME.textMuted}
+                value={priceRange}
+                onChangeText={setPriceRange}
+              />
+
+              <Text style={styles.label}>Ghi chú / món nổi bật</Text>
+              <TextInput
+                style={[styles.input, styles.textArea]}
+                placeholder="Mô tả ngắn gọn về không gian, món ngon..."
+                placeholderTextColor={THEME.textMuted}
+                value={description}
+                onChangeText={setDescription}
+                multiline
+                numberOfLines={3}
+              />
+
+              <View style={styles.photoHeaderRow}>
+                <Text style={styles.label}>
+                  Ảnh quán ({selectedPhotos.length}/{MAX_PHOTOS})
+                </Text>
+                <Pressable
+                  style={styles.pickBtn}
+                  onPress={handlePickPhotos}
+                  disabled={submitting || selectedPhotos.length >= MAX_PHOTOS}
+                >
+                  <Ionicons name="images-outline" size={16} color={THEME.primary} />
+                  <Text style={styles.pickBtnText}>Chọn ảnh</Text>
+                </Pressable>
+              </View>
+
+              {selectedPhotos.length > 0 && (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.photoStrip}
+                >
+                  {selectedPhotos.map((photo, index) => (
+                    <View key={`${photo.uri}-${index}`} style={styles.photoTile}>
+                      <Image source={{ uri: photo.uri }} style={styles.photoImg} />
+                      <Pressable
+                        style={styles.removePhotoBtn}
+                        onPress={() => handleRemovePhoto(index)}
+                      >
+                        <Ionicons name="close" size={14} color="#FFFFFF" />
+                      </Pressable>
+                    </View>
+                  ))}
+                </ScrollView>
+              )}
+
+              <Pressable style={styles.gpsBtn} onPress={handleGetLocation}>
+                {locating ? (
+                  <ActivityIndicator size="small" color={THEME.primary} />
+                ) : (
+                  <Ionicons name="location-outline" size={18} color={THEME.primary} />
+                )}
+                <Text style={styles.gpsBtnText}>
+                  {latitude !== null && longitude !== null
+                    ? `Đã ghim GPS (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`
+                    : 'Lấy vị trí GPS hiện tại'}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                style={({ pressed }) => [
+                  styles.submitBtnWrap,
+                  pressed && !submitting && { opacity: 0.92 },
+                ]}
+                onPress={handleSubmit}
+                disabled={submitting}
+              >
+                <LinearGradient
+                  colors={[THEME.primaryStart, THEME.primaryEnd]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={[styles.submitBtn, submitting && styles.submitBtnDisabled]}
+                >
+                  {submitting ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.submitBtnText}>
+                      {uploadStatus || 'Lưu quán mới'}
+                    </Text>
+                  )}
+                </LinearGradient>
+              </Pressable>
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SakuraBackdrop>
 
       <AppAlertModal
         visible={alertState.visible}
@@ -468,28 +501,38 @@ export default function AddStoreScreen() {
         message={alertState.message}
         onClose={() => setAlertState((prev) => ({ ...prev, visible: false }))}
       />
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1, backgroundColor: THEME.bg },
+  transparentFlex: { flex: 1 },
   container: { flex: 1 },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
   emptyContainer: {
     flex: 1,
-    backgroundColor: THEME.bg,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 20,
   },
   emptyCard: {
     width: '100%',
-    backgroundColor: 'rgba(255,255,255,0.95)',
-    borderRadius: 24,
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
+    borderRadius: SAKURA_UI.cardRadius,
     padding: 28,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: THEME.border,
+    borderColor: '#FAE4EE',
+    elevation: 4,
+    shadowColor: THEME.shadow,
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
   },
   iconWrap: {
     width: 72,
@@ -512,20 +555,29 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: THEME.primary,
     paddingHorizontal: 26,
     paddingVertical: 13,
-    borderRadius: 999,
+    borderRadius: SAKURA_UI.pillRadius,
+    elevation: 3,
+    shadowColor: THEME.primary,
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
   },
   primaryBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
   headerTitle: { fontSize: 22, fontWeight: '800', color: THEME.text },
-  headerSubtitle: { fontSize: 13, color: THEME.textMuted, marginTop: 4, marginBottom: 14 },
+  headerSubtitle: { fontSize: 13, color: '#5C3B4B', marginTop: 4, marginBottom: 14 },
   formCard: {
-    backgroundColor: 'rgba(255,255,255,0.95)',
-    borderRadius: 24,
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
+    borderRadius: SAKURA_UI.cardRadius,
     padding: 18,
     borderWidth: 1,
-    borderColor: THEME.border,
+    borderColor: '#FAE4EE',
+    elevation: 4,
+    shadowColor: THEME.shadow,
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
   },
   label: { fontSize: 13, fontWeight: '700', color: THEME.text, marginTop: 12, marginBottom: 6 },
   input: {
@@ -543,14 +595,21 @@ const styles = StyleSheet.create({
   chip: {
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 999,
+    borderRadius: SAKURA_UI.pillRadius,
     backgroundColor: THEME.surfaceAlt,
     borderWidth: 1,
     borderColor: THEME.border,
   },
-  chipActive: { backgroundColor: THEME.primary, borderColor: THEME.primary },
+  chipActive: {
+    borderWidth: 0,
+    elevation: 3,
+    shadowColor: THEME.primary,
+    shadowOpacity: 0.22,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+  },
   chipText: { fontSize: 13, fontWeight: '600', color: THEME.textMuted },
-  chipTextActive: { color: '#FFFFFF', fontWeight: '700' },
+  chipTextActive: { fontSize: 13, color: '#FFFFFF', fontWeight: '700' },
   photoHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -563,7 +622,7 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 999,
+    borderRadius: SAKURA_UI.pillRadius,
     backgroundColor: THEME.primarySoft,
     borderWidth: 1,
     borderColor: THEME.primary,
@@ -596,12 +655,18 @@ const styles = StyleSheet.create({
     borderColor: THEME.primary,
   },
   gpsBtnText: { color: THEME.primary, fontSize: 13, fontWeight: '700' },
+  submitBtnWrap: { marginTop: 18 },
   submitBtn: {
-    marginTop: 18,
-    backgroundColor: THEME.primary,
     paddingVertical: 14,
-    borderRadius: 999,
+    borderRadius: SAKURA_UI.pillRadius,
     alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 3,
+    shadowColor: THEME.primary,
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
   },
+  submitBtnDisabled: { opacity: 0.7 },
   submitBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
 });

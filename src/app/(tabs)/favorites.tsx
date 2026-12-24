@@ -1,5 +1,5 @@
 import { SakuraBackdrop } from '@/components/SakuraBackdrop';
-import { THEME } from '@/constants/theme';
+import { SAKURA_UI, THEME } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase';
 import {
@@ -10,6 +10,7 @@ import {
 } from '@/lib/utils';
 import type { Store } from '@/types/models';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import {
@@ -17,6 +18,7 @@ import {
   FlatList,
   Image,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -75,112 +77,151 @@ export default function FavoritesScreen() {
 
   if (!session) {
     return (
-      <View
-        style={[
-          styles.centerContainer,
-          { paddingTop: insets.top + 16, paddingBottom: 24 },
-        ]}
-      >
-        <SakuraBackdrop />
-        <View style={styles.card}>
-          <View style={styles.iconCircle}>
-            <Ionicons name="heart" size={34} color={THEME.primary} />
-          </View>
-          <Text style={styles.title}>Quán yêu thích</Text>
-          <Text style={styles.subtitle}>
-            Đăng nhập để lưu lại những quán ăn ngon, tiệm cafe và shop váy xinh
-            bạn thích nhé.
-          </Text>
-          <Pressable
-            style={({ pressed }) => [
-              styles.primaryBtn,
-              pressed && { opacity: 0.9, transform: [{ scale: 0.98 }] },
+      <View style={styles.flex}>
+        <SakuraBackdrop>
+          <ScrollView
+            style={styles.flexTransparent}
+            contentContainerStyle={[
+              styles.centerScrollContent,
+              { paddingTop: insets.top + 16, paddingBottom: 20 },
             ]}
-            onPress={() => router.push('/(tabs)/account')}
+            showsVerticalScrollIndicator={false}
           >
-            <Ionicons name="log-in-outline" size={18} color="#FFFFFF" />
-            <Text style={styles.primaryBtnText}>Đăng nhập ngay</Text>
-          </Pressable>
-        </View>
+            <View style={styles.card}>
+              <View style={styles.iconCircle}>
+                <Ionicons name="heart" size={34} color={THEME.primary} />
+              </View>
+              <Text style={styles.title}>Quán yêu thích</Text>
+              <Text style={styles.subtitle}>
+                Đăng nhập để lưu lại những quán ăn ngon, tiệm cafe và shop váy
+                xinh bạn thích nhé.
+              </Text>
+              <Pressable
+                style={({ pressed }) => [
+                  pressed && { opacity: 0.9, transform: [{ scale: 0.98 }] },
+                ]}
+                onPress={() => router.push('/(tabs)/account')}
+              >
+                <LinearGradient
+                  colors={[THEME.primaryStart, THEME.primaryEnd]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.primaryBtn}
+                >
+                  <Ionicons name="log-in-outline" size={18} color="#FFFFFF" />
+                  <Text style={styles.primaryBtnText}>Đăng nhập ngay</Text>
+                </LinearGradient>
+              </Pressable>
+            </View>
+          </ScrollView>
+        </SakuraBackdrop>
       </View>
     );
   }
 
   return (
-    <View style={styles.container}>
-      <SakuraBackdrop />
-      <View style={[styles.header, { paddingTop: insets.top + 14 }]}>
-        <Text style={styles.headerTitle}>Quán yêu thích</Text>
-        <Text style={styles.headerCount}>{stores.length} địa chỉ</Text>
-      </View>
-
-      {loading ? (
-        <View style={styles.loaderWrap}>
-          <ActivityIndicator size="large" color={THEME.primary} />
+    <View style={styles.flex}>
+      <SakuraBackdrop>
+        <View style={[styles.header, { paddingTop: insets.top + 14 }]}>
+          <Text style={styles.headerTitle}>Quán yêu thích</Text>
+          <Text style={styles.headerCount}>{stores.length} địa chỉ</Text>
         </View>
-      ) : (
-        <FlatList
-          data={stores}
-          keyExtractor={(item) => String(item.id)}
-          contentContainerStyle={{
-            paddingHorizontal: 16,
-            paddingBottom: insets.bottom + 36,
-            gap: 12,
-          }}
-          ListEmptyComponent={
-            <View style={styles.card}>
-              <Text style={styles.title}>Chưa có quán yêu thích</Text>
-              <Text style={styles.subtitle}>
-                Bấm biểu tượng trái tim ở trang Tìm quán để lưu địa điểm bạn muốn
-                ghé.
-              </Text>
-            </View>
-          }
-          renderItem={({ item }) => {
-            const photos = getStorePhotos(item);
-            const area = formatAreaText(item);
-            return (
-              <Pressable
-                style={styles.storeCard}
-                onPress={() => router.push(`/store/${item.id}`)}
-              >
-                {photos[0] ? (
-                  <Image source={{ uri: photos[0] }} style={styles.thumb} />
-                ) : (
-                  <View style={styles.thumbFallback}>
-                    <Text style={styles.thumbEmoji}>
-                      {getStoreThumbEmoji(item)}
-                    </Text>
-                  </View>
-                )}
-                <View style={styles.storeInfo}>
-                  <Text style={styles.storeName} numberOfLines={1}>
-                    {item.name}
-                  </Text>
-                  <Text style={styles.storeMeta} numberOfLines={1}>
-                    {area || item.address_text || 'Đang cập nhật địa chỉ'}
-                  </Text>
-                  <View style={styles.ratingPill}>
-                    <Ionicons name="star" size={13} color={THEME.accent} />
-                    <Text style={styles.ratingText}>
-                      {formatRating(item.avg_rating)}
-                    </Text>
-                  </View>
+
+        {loading ? (
+          <View style={styles.loaderWrap}>
+            <ActivityIndicator size="large" color={THEME.primary} />
+          </View>
+        ) : (
+          <FlatList
+            data={stores}
+            keyExtractor={(item) => String(item.id)}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={[
+              styles.listContent,
+              stores.length === 0 && styles.listContentEmpty,
+            ]}
+            ListEmptyComponent={
+              <View style={styles.card}>
+                <View style={styles.iconCircle}>
+                  <Ionicons
+                    name="heart-outline"
+                    size={34}
+                    color={THEME.primary}
+                  />
                 </View>
-              </Pressable>
-            );
-          }}
-        />
-      )}
+                <Text style={styles.title}>Chưa có quán yêu thích</Text>
+                <Text style={[styles.subtitle, styles.subtitleLast]}>
+                  Bấm biểu tượng trái tim ở trang Tìm quán để lưu địa điểm bạn
+                  muốn ghé.
+                </Text>
+              </View>
+            }
+            renderItem={({ item }) => {
+              const photos = getStorePhotos(item);
+              const area = formatAreaText(item);
+              return (
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.storeCard,
+                    pressed && styles.storeCardPressed,
+                  ]}
+                  onPress={() => router.push(`/store/${item.id}`)}
+                >
+                  <Image
+                    source={require('../../../assets/images/sakura-cluster.png')}
+                    style={styles.cornerFlowerLeft}
+                    resizeMode="contain"
+                    pointerEvents="none"
+                  />
+                  {photos[0] ? (
+                    <Image
+                      source={{ uri: photos[0] }}
+                      style={styles.thumb}
+                      resizeMode="cover"
+                    />
+                  ) : (
+                    <LinearGradient
+                      colors={['#FDEBF2', '#FFF4D8']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={styles.thumbFallback}
+                    >
+                      <View style={styles.thumbInnerCircle}>
+                        <Text style={styles.thumbEmoji}>
+                          {getStoreThumbEmoji(item)}
+                        </Text>
+                      </View>
+                    </LinearGradient>
+                  )}
+                  <View style={styles.storeInfo}>
+                    <Text style={styles.storeName} numberOfLines={1}>
+                      {item.name}
+                    </Text>
+                    <Text style={styles.storeMeta} numberOfLines={1}>
+                      {area || item.address_text || 'Đang cập nhật địa chỉ'}
+                    </Text>
+                    <View style={styles.ratingPill}>
+                      <Ionicons name="star" size={13} color={THEME.accent} />
+                      <Text style={styles.ratingText}>
+                        {formatRating(item.avg_rating)}
+                      </Text>
+                    </View>
+                  </View>
+                </Pressable>
+              );
+            }}
+          />
+        )}
+      </SakuraBackdrop>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: THEME.bg },
-  centerContainer: {
-    flex: 1,
-    backgroundColor: THEME.bg,
+  flex: { flex: 1, backgroundColor: THEME.bg },
+  flexTransparent: { flex: 1 },
+  centerScrollContent: {
+    flexGrow: 1,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 20,
@@ -195,18 +236,28 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 22, fontWeight: '800', color: THEME.text },
   headerCount: { fontSize: 13, fontWeight: '700', color: THEME.primary },
   loaderWrap: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  listContent: {
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    paddingBottom: 24,
+    gap: 12,
+  },
+  listContentEmpty: {
+    flexGrow: 1,
+    justifyContent: 'center',
+  },
   card: {
     width: '100%',
-    backgroundColor: 'rgba(255,255,255,0.94)',
-    borderRadius: 24,
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
+    borderRadius: SAKURA_UI.cardRadius,
     padding: 28,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: THEME.border,
+    borderColor: '#FAE4EE',
     shadowColor: THEME.shadow,
-    shadowOpacity: 0.08,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
     elevation: 4,
   },
   iconCircle: {
@@ -226,40 +277,65 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 20,
   },
+  subtitleLast: { marginBottom: 0 },
   primaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: THEME.primary,
     paddingHorizontal: 26,
     paddingVertical: 13,
-    borderRadius: 999,
+    borderRadius: SAKURA_UI.pillRadius,
+    elevation: 3,
+    shadowColor: THEME.primary,
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
   },
   primaryBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
   storeCard: {
+    position: 'relative',
+    overflow: 'hidden',
     flexDirection: 'row',
-    backgroundColor: 'rgba(255,255,255,0.95)',
-    borderRadius: 22,
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
+    borderRadius: SAKURA_UI.cardRadius,
     padding: 12,
     gap: 12,
     borderWidth: 1,
-    borderColor: THEME.border,
+    borderColor: '#FAE4EE',
     shadowColor: THEME.shadow,
-    shadowOpacity: 0.06,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 2,
+    shadowOpacity: 0.08,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 3,
+  },
+  storeCardPressed: { opacity: 0.95, transform: [{ scale: 0.99 }] },
+  cornerFlowerLeft: {
+    position: 'absolute',
+    bottom: -14,
+    left: -14,
+    width: 64,
+    height: 64,
+    opacity: 0.45,
   },
   thumb: { width: 84, height: 84, borderRadius: 16 },
   thumbFallback: {
     width: 84,
     height: 84,
     borderRadius: 16,
-    backgroundColor: THEME.primarySoft,
+    borderWidth: 1,
+    borderColor: '#F9D9E7',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  thumbEmoji: { fontSize: 32 },
+  thumbInnerCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(255, 255, 255, 0.78)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  thumbEmoji: { fontSize: 28 },
   storeInfo: { flex: 1, justifyContent: 'center', gap: 4 },
   storeName: { fontSize: 16, fontWeight: '800', color: THEME.text },
   storeMeta: { fontSize: 13, color: THEME.textMuted },
