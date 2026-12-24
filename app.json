@@ -1,26 +1,31 @@
 {
   "expo": {
-    "name": "tim-quan-app",
+    "name": "HTH",
     "slug": "tim-quan-app",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "timquanapp",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "supportsTablet": true,
+      "bundleIdentifier": "dev.pages.hoangthuhuong.timquan"
     },
     "android": {
+      "package": "dev.pages.hoangthuhuong.timquan",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "backgroundColor": "#fff7ed",
+        "foregroundImage": "./assets/images/icon.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
-      "output": "server",
+      "output": "single",
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
@@ -28,15 +33,38 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#fff7ed",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 120
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "HTH cần quyền vị trí để gợi ý quán gần bạn và ghim tọa độ khi thêm quán mới."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "HTH cần quyền thư viện ảnh để tải ảnh quán ăn và cửa hàng.",
+          "cameraPermission": "HTH cần quyền camera để chụp ảnh mặt tiền, không gian và menu quán."
         }
       ]
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "cbddbe7c-dc0c-431f-89c5-5d74e1bab0d2"
+      }
     }
   }
 }
