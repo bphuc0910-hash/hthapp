@@ -1,10 +1,11 @@
 import { AppAlertModal, type AppAlertType } from '@/components/AppAlertModal';
 import ChangePasswordModal from '@/components/ChangePasswordModal';
 import { SakuraBackdrop } from '@/components/SakuraBackdrop';
-import { THEME } from '@/constants/theme';
+import { SAKURA_UI, THEME } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useState } from 'react';
 import {
   ActivityIndicator,
@@ -118,120 +119,158 @@ export default function AccountScreen() {
 
   return (
     <View style={styles.flex}>
-      <SakuraBackdrop />
-      <ScrollView
-        style={styles.container}
-        contentContainerStyle={{
-          paddingTop: insets.top + 24,
-          paddingBottom: insets.bottom + 36,
-          paddingHorizontal: 20,
-        }}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View style={styles.brandHeader}>
-          <Image
-            source={require('../../../assets/images/app-icon-foreground.png')}
-            style={styles.logo}
-            resizeMode="contain"
-          />
-          <Text style={styles.brandName}>HTH</Text>
-          <Text style={styles.brandDesc}>
-            Đăng nhập để lưu quán yêu thích, đánh giá và đóng góp địa chỉ mới.
-          </Text>
-        </View>
-
-        {session ? (
-          <View style={styles.card}>
-            <View style={styles.avatarCircle}>
-              <Ionicons name="person" size={32} color={THEME.primary} />
+      <SakuraBackdrop>
+        <ScrollView
+          style={styles.container}
+          contentContainerStyle={{
+            paddingTop: insets.top + 32,
+            paddingBottom: insets.bottom + 96,
+            paddingHorizontal: 20,
+          }}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.brandHeader}>
+            <View style={styles.logoFrame}>
+              <Image
+                source={require('../../../assets/images/icon.png')}
+                style={styles.logo}
+                resizeMode="cover"
+              />
             </View>
-            <Text style={styles.profileEmail}>{session.user.email}</Text>
-            <Pressable
-              style={styles.secondaryBtn}
-              onPress={() => setChangePasswordVisible(true)}
-            >
-              <Ionicons name="key-outline" size={18} color={THEME.primary} />
-              <Text style={styles.secondaryBtnText}>Đổi mật khẩu</Text>
-            </Pressable>
-            <Pressable style={styles.logoutBtn} onPress={handleSignOut}>
-              <Ionicons name="log-out-outline" size={18} color={THEME.danger} />
-              <Text style={styles.logoutBtnText}>Đăng xuất</Text>
-            </Pressable>
+            <Text style={styles.brandDesc}>
+              {session
+                ? 'Quản lý tài khoản, quán yêu thích và đánh giá của bạn.'
+                : 'Đăng nhập để lưu quán yêu thích, đánh giá và đóng góp địa chỉ mới.'}
+            </Text>
           </View>
-        ) : (
-          <View style={styles.card}>
-            <View style={styles.segmentWrap}>
+
+          {session ? (
+            <View style={styles.card}>
+              <View style={styles.avatarCircle}>
+                <Ionicons name="person" size={32} color={THEME.primary} />
+              </View>
+              <Text style={styles.profileEmail}>{session.user.email}</Text>
               <Pressable
-                style={[styles.segmentBtn, mode === 'login' && styles.segmentBtnActive]}
-                onPress={() => setMode('login')}
+                style={styles.secondaryBtn}
+                onPress={() => setChangePasswordVisible(true)}
               >
-                <Text style={[styles.segmentText, mode === 'login' && styles.segmentTextActive]}>
-                  Đăng nhập
-                </Text>
+                <Ionicons name="key-outline" size={18} color={THEME.primary} />
+                <Text style={styles.secondaryBtnText}>Đổi mật khẩu</Text>
               </Pressable>
-              <Pressable
-                style={[styles.segmentBtn, mode === 'register' && styles.segmentBtnActive]}
-                onPress={() => setMode('register')}
-              >
-                <Text style={[styles.segmentText, mode === 'register' && styles.segmentTextActive]}>
-                  Đăng ký
-                </Text>
+              <Pressable style={styles.logoutBtn} onPress={handleSignOut}>
+                <Ionicons name="log-out-outline" size={18} color={THEME.danger} />
+                <Text style={styles.logoutBtnText}>Đăng xuất</Text>
               </Pressable>
             </View>
+          ) : (
+            <View style={styles.card}>
+              <View style={styles.segmentWrap}>
+                <Pressable
+                  style={styles.segmentBtn}
+                  onPress={() => setMode('login')}
+                >
+                  {mode === 'login' ? (
+                    <LinearGradient
+                      colors={[THEME.primaryStart, THEME.primaryEnd]}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                      style={styles.segmentBtnActive}
+                    >
+                      <Text style={styles.segmentTextActive}>Đăng nhập</Text>
+                    </LinearGradient>
+                  ) : (
+                    <View style={styles.segmentBtnInactive}>
+                      <Text style={styles.segmentText}>Đăng nhập</Text>
+                    </View>
+                  )}
+                </Pressable>
+                <Pressable
+                  style={styles.segmentBtn}
+                  onPress={() => setMode('register')}
+                >
+                  {mode === 'register' ? (
+                    <LinearGradient
+                      colors={[THEME.primaryStart, THEME.primaryEnd]}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                      style={styles.segmentBtnActive}
+                    >
+                      <Text style={styles.segmentTextActive}>Đăng ký</Text>
+                    </LinearGradient>
+                  ) : (
+                    <View style={styles.segmentBtnInactive}>
+                      <Text style={styles.segmentText}>Đăng ký</Text>
+                    </View>
+                  )}
+                </Pressable>
+              </View>
 
-            <Text style={styles.label}>Email</Text>
-            <View style={styles.inputBox}>
-              <Ionicons name="mail-outline" size={18} color={THEME.textMuted} />
-              <TextInput
-                style={styles.input}
-                placeholder="nhapemail@gmail.com"
-                placeholderTextColor={THEME.textMuted}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                value={email}
-                onChangeText={setEmail}
-              />
-            </View>
-
-            <Text style={styles.label}>Mật khẩu</Text>
-            <View style={styles.inputBox}>
-              <Ionicons name="lock-closed-outline" size={18} color={THEME.textMuted} />
-              <TextInput
-                style={styles.input}
-                placeholder="Nhập mật khẩu"
-                placeholderTextColor={THEME.textMuted}
-                secureTextEntry={!showPassword}
-                autoCapitalize="none"
-                value={password}
-                onChangeText={setPassword}
-              />
-              <Pressable onPress={() => setShowPassword((prev) => !prev)}>
-                <Ionicons
-                  name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-                  size={20}
-                  color={THEME.textMuted}
+              <Text style={styles.label}>Email</Text>
+              <View style={styles.inputBox}>
+                <Ionicons name="mail-outline" size={18} color={THEME.textMuted} />
+                <TextInput
+                  style={styles.input}
+                  placeholder="nhapemail@gmail.com"
+                  placeholderTextColor={THEME.textMuted}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  value={email}
+                  onChangeText={setEmail}
                 />
+              </View>
+
+              <Text style={styles.label}>Mật khẩu</Text>
+              <View style={styles.inputBox}>
+                <Ionicons name="lock-closed-outline" size={18} color={THEME.textMuted} />
+                <TextInput
+                  style={styles.input}
+                  placeholder="Nhập mật khẩu"
+                  placeholderTextColor={THEME.textMuted}
+                  secureTextEntry={!showPassword}
+                  autoCapitalize="none"
+                  value={password}
+                  onChangeText={setPassword}
+                />
+                <Pressable onPress={() => setShowPassword((prev) => !prev)} hitSlop={8}>
+                  <Ionicons
+                    name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                    size={20}
+                    color={THEME.textMuted}
+                  />
+                </Pressable>
+              </View>
+
+              {mode === 'login' && (
+                <Pressable style={styles.forgotWrap} onPress={handleForgotPassword}>
+                  <Text style={styles.forgotText}>Quên mật khẩu?</Text>
+                </Pressable>
+              )}
+
+              <Pressable
+                style={styles.submitBtnWrap}
+                onPress={handleAuthSubmit}
+                disabled={loading}
+              >
+                <LinearGradient
+                  colors={[THEME.primaryStart, THEME.primaryEnd]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={[styles.submitBtn, loading && styles.submitBtnDisabled]}
+                >
+                  {loading ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.submitBtnText}>
+                      {mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}
+                    </Text>
+                  )}
+                </LinearGradient>
               </Pressable>
             </View>
-
-            {mode === 'login' && (
-              <Pressable style={styles.forgotWrap} onPress={handleForgotPassword}>
-                <Text style={styles.forgotText}>Quên mật khẩu?</Text>
-              </Pressable>
-            )}
-
-            <Pressable style={styles.submitBtn} onPress={handleAuthSubmit} disabled={loading}>
-              {loading ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <Text style={styles.submitBtnText}>
-                  {mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}
-                </Text>
-              )}
-            </Pressable>
-          </View>
-        )}
-      </ScrollView>
+          )}
+        </ScrollView>
+      </SakuraBackdrop>
 
       <ChangePasswordModal
         visible={changePasswordVisible}
@@ -252,35 +291,67 @@ export default function AccountScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1, backgroundColor: THEME.bg },
   container: { flex: 1 },
-  brandHeader: { alignItems: 'center', marginBottom: 20 },
-  logo: {
-    width: 72,
-    height: 72,
-    borderRadius: 20,
-    backgroundColor: '#FFF7E2',
-    padding: 6,
-    marginBottom: 10,
+  brandHeader: { alignItems: 'center', marginBottom: 22 },
+  logoFrame: {
+    width: 76,
+    height: 76,
+    borderRadius: 22,
+    backgroundColor: '#FFFBEF',
+    borderWidth: 1.5,
+    borderColor: THEME.logoBorder,
+    overflow: 'hidden',
+    marginBottom: 12,
+    elevation: 3,
+    shadowColor: THEME.shadow,
+    shadowOpacity: 0.14,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
   },
-  brandName: { fontSize: 24, fontWeight: '900', color: THEME.primary },
-  brandDesc: { fontSize: 13, lineHeight: 19, color: THEME.textMuted, textAlign: 'center', marginTop: 6 },
+  logo: { width: '100%', height: '100%' },
+  brandDesc: {
+    fontSize: 13.5,
+    lineHeight: 20,
+    color: '#5C3B4B',
+    textAlign: 'center',
+    fontWeight: '500',
+    paddingHorizontal: 10,
+  },
   card: {
-    backgroundColor: 'rgba(255,255,255,0.95)',
-    borderRadius: 24,
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
+    borderRadius: SAKURA_UI.cardRadius,
     padding: 20,
     borderWidth: 1,
-    borderColor: THEME.border,
+    borderColor: '#FAE4EE',
+    elevation: 4,
+    shadowColor: THEME.shadow,
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
   },
   segmentWrap: {
     flexDirection: 'row',
     backgroundColor: THEME.surfaceAlt,
-    borderRadius: 999,
+    borderRadius: SAKURA_UI.pillRadius,
     padding: 4,
     marginBottom: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(244, 207, 224, 0.7)',
   },
-  segmentBtn: { flex: 1, paddingVertical: 10, borderRadius: 999, alignItems: 'center' },
-  segmentBtnActive: { backgroundColor: THEME.primary },
+  segmentBtn: { flex: 1 },
+  segmentBtnActive: {
+    paddingVertical: 10,
+    borderRadius: SAKURA_UI.pillRadius,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentBtnInactive: {
+    paddingVertical: 10,
+    borderRadius: SAKURA_UI.pillRadius,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   segmentText: { fontSize: 14, fontWeight: '700', color: THEME.textMuted },
-  segmentTextActive: { color: '#FFFFFF' },
+  segmentTextActive: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
   label: { fontSize: 13, fontWeight: '700', color: THEME.text, marginTop: 10, marginBottom: 6 },
   inputBox: {
     flexDirection: 'row',
@@ -293,16 +364,22 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: THEME.border,
   },
-  input: { flex: 1, fontSize: 14, color: THEME.text },
+  input: { flex: 1, fontSize: 14, color: THEME.text, paddingVertical: 0 },
   forgotWrap: { alignSelf: 'flex-end', marginTop: 10 },
   forgotText: { fontSize: 13, fontWeight: '700', color: THEME.primary },
+  submitBtnWrap: { marginTop: 18 },
   submitBtn: {
-    marginTop: 18,
-    backgroundColor: THEME.primary,
     paddingVertical: 14,
-    borderRadius: 999,
+    borderRadius: SAKURA_UI.pillRadius,
     alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 3,
+    shadowColor: THEME.primary,
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
   },
+  submitBtnDisabled: { opacity: 0.7 },
   submitBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
   avatarCircle: {
     width: 68,
@@ -314,14 +391,20 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     marginBottom: 12,
   },
-  profileEmail: { fontSize: 16, fontWeight: '800', color: THEME.text, textAlign: 'center', marginBottom: 20 },
+  profileEmail: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: THEME.text,
+    textAlign: 'center',
+    marginBottom: 20,
+  },
   secondaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
     paddingVertical: 13,
-    borderRadius: 999,
+    borderRadius: SAKURA_UI.pillRadius,
     backgroundColor: THEME.primarySoft,
     borderWidth: 1,
     borderColor: THEME.primary,
@@ -334,7 +417,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     paddingVertical: 13,
-    borderRadius: 999,
+    borderRadius: SAKURA_UI.pillRadius,
     backgroundColor: THEME.dangerSoft,
   },
   logoutBtnText: { color: THEME.danger, fontSize: 14, fontWeight: '700' },
