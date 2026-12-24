@@ -1,35 +1,40 @@
-import { COLORS, PAGE_SIZE } from '@/constants/config';
+import { PAGE_SIZE } from '@/constants/config';
+import { THEME } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase';
 import {
-    buildGoogleMapsDirectionUrl,
-    formatAreaText,
-    formatDistance,
-    formatRating,
-    getCategoryEmoji,
-    getStorePhotos,
-    getStoreThumbEmoji,
+  buildGoogleMapsDirectionUrl,
+  formatAreaText,
+  formatDistance,
+  formatRating,
+  getCategoryEmoji,
+  getStorePhotos,
+  getStoreThumbEmoji,
 } from '@/lib/utils';
 import type { Category, SortMode, Store, Subcategory } from '@/types/models';
+import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
-    ActivityIndicator,
-    Alert,
-    FlatList,
-    Image,
-    Linking,
-    Pressable,
-    RefreshControl,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Image,
+  Linking,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+
+const normalizeText = (value?: string | null) =>
+  (value ?? '').trim().toLowerCase();
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -210,7 +215,19 @@ export default function HomeScreen() {
     const distText = formatDistance(item.distance_km);
     const reviewCount = Number(item.review_count || 0);
     const avgRating = Number(item.avg_rating || 0);
-    const subs: string[] = Array.isArray(item.sub_types) ? item.sub_types : [];
+
+    // Lọc bỏ tag trùng lặp (ví dụ "Váy xinh" vừa là danh mục chính vừa là tag phụ)
+    const rawSubs: string[] = Array.isArray(item.sub_types) ? item.sub_types : [];
+    const seenNames = new Set<string>();
+    if (item.category_name) seenNames.add(normalizeText(item.category_name));
+    const uniqueSubs = Array.from(new Set(rawSubs)).filter((slug) => {
+      const sc = subMap[slug];
+      if (!sc) return false;
+      const key = normalizeText(sc.name);
+      if (!key || seenNames.has(key)) return false;
+      seenNames.add(key);
+      return true;
+    });
 
     return (
       <Pressable
@@ -229,39 +246,65 @@ export default function HomeScreen() {
               <Image source={{ uri: photos[0] }} style={styles.thumbImg} resizeMode="cover" />
             ) : (
               <View style={styles.thumbPlaceholder}>
-                <Text style={styles.thumbEmoji}>{getStoreThumbEmoji(item)}</Text>
+                <View style={styles.thumbInnerCircle}>
+                  <Text style={styles.thumbEmoji}>{getStoreThumbEmoji(item)}</Text>
+                </View>
               </View>
             )}
             {photos.length > 1 && (
               <View style={styles.photoCountBadge}>
-                <Text style={styles.photoCountText}>📷 {photos.length}</Text>
+                <Ionicons name="images-outline" size={11} color="#FFFFFF" />
+                <Text style={styles.photoCountText}>{photos.length}</Text>
+              </View>
+            )}
+            {reviewCount > 0 && (
+              <View style={styles.ratingOverlay}>
+                <Ionicons name="star" size={10} color={THEME.accent} />
+                <Text style={styles.ratingOverlayText}>
+                  {formatRating(avgRating)}
+                </Text>
               </View>
             )}
           </View>
 
           <View style={styles.cardInfo}>
-            <Text style={styles.storeName} numberOfLines={2}>
-              {item.name}
-            </Text>
-            {!!areaText && (
-              <Text style={styles.storeArea} numberOfLines={1}>
-                📍 {areaText}
+            <View style={styles.titleRow}>
+              <Text style={styles.storeName} numberOfLines={2}>
+                {item.name}
               </Text>
+              {!isClosed && (
+                <TouchableOpacity
+                  style={[styles.favCircle, isFav && styles.favCircleActive]}
+                  onPress={() => handleToggleFav(item.id)}
+                  activeOpacity={0.75}
+                  hitSlop={8}
+                >
+                  <Ionicons
+                    name={isFav ? 'heart' : 'heart-outline'}
+                    size={18}
+                    color={isFav ? THEME.primary : THEME.textMuted}
+                  />
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {!!areaText && (
+              <View style={styles.metaRow}>
+                <Ionicons name="location-sharp" size={13} color={THEME.primary} />
+                <Text style={styles.storeArea} numberOfLines={1}>
+                  {areaText}
+                </Text>
+              </View>
             )}
+
             <Text style={styles.storeAddress} numberOfLines={2}>
               {item.address_text}
             </Text>
+
             <View style={styles.badgesRow}>
-              {reviewCount > 0 && (
-                <View style={[styles.badge, styles.badgeRating]}>
-                  <Text style={styles.badgeRatingText}>
-                    ⭐ {formatRating(avgRating)} ({reviewCount})
-                  </Text>
-                </View>
-              )}
-              {!!distText && (
-                <View style={[styles.badge, styles.badgeInfo]}>
-                  <Text style={styles.badgeInfoText}>📏 {distText}</Text>
+              {isClosed && (
+                <View style={[styles.badge, styles.badgeErr]}>
+                  <Text style={styles.badgeErrText}>Đã đóng cửa</Text>
                 </View>
               )}
               {!!item.category_name && (
@@ -269,9 +312,8 @@ export default function HomeScreen() {
                   <Text style={styles.badgeCatText}>{item.category_name}</Text>
                 </View>
               )}
-              {subs.map((slug) => {
+              {uniqueSubs.map((slug) => {
                 const sc = subMap[slug];
-                if (!sc) return null;
                 return (
                   <View key={slug} style={[styles.badge, styles.badgeSub]}>
                     <Text style={styles.badgeSubText}>
@@ -280,43 +322,48 @@ export default function HomeScreen() {
                   </View>
                 );
               })}
-              {isClosed && (
-                <View style={[styles.badge, styles.badgeErr]}>
-                  <Text style={styles.badgeErrText}>Đã đóng cửa</Text>
+              {!!distText && (
+                <View style={[styles.badge, styles.badgeDist]}>
+                  <Ionicons name="walk-outline" size={11} color="#0F766E" />
+                  <Text style={styles.badgeDistText}>{distText}</Text>
                 </View>
               )}
-              {!!item.price_range && (
-                <View style={[styles.badge, styles.badgeNeutral]}>
-                  <Text style={styles.badgeNeutralText}>{item.price_range}</Text>
-                </View>
+              {reviewCount > 0 && (
+                <Text style={styles.reviewCountText}>({reviewCount} đánh giá)</Text>
               )}
             </View>
           </View>
         </View>
 
         {!!item.direction_note && (
-          <Text style={styles.directionNote} numberOfLines={2}>
-            🧭 {item.direction_note}
-          </Text>
+          <View style={styles.directionNoteBox}>
+            <Ionicons name="compass-outline" size={14} color={THEME.accent} />
+            <Text style={styles.directionNote} numberOfLines={2}>
+              {item.direction_note}
+            </Text>
+          </View>
         )}
 
-        <View style={styles.cardActions}>
+        <View style={styles.cardFooter}>
+          <View style={styles.priceWrap}>
+            {item.price_range ? (
+              <View style={styles.pricePill}>
+                <Ionicons name="pricetag-outline" size={12} color={THEME.textMuted} />
+                <Text style={styles.priceText}>{item.price_range}</Text>
+              </View>
+            ) : (
+              <Text style={styles.detailHint}>Chạm xem chi tiết</Text>
+            )}
+          </View>
+
           <TouchableOpacity
-            style={styles.btnPrimary}
+            style={styles.btnDirection}
             onPress={() => handleOpenDirections(item)}
             activeOpacity={0.85}
           >
-            <Text style={styles.btnPrimaryText}>Chỉ đường</Text>
+            <Ionicons name="navigate" size={14} color="#FFFFFF" />
+            <Text style={styles.btnDirectionText}>Chỉ đường</Text>
           </TouchableOpacity>
-          {!isClosed && (
-            <TouchableOpacity
-              style={styles.btnFav}
-              onPress={() => handleToggleFav(item.id)}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.btnFavText}>{isFav ? '❤️' : '🤍'}</Text>
-            </TouchableOpacity>
-          )}
         </View>
       </Pressable>
     );
@@ -326,45 +373,57 @@ export default function HomeScreen() {
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
         <View style={styles.brandRow}>
-          <Image
-            source={require('../../../assets/images/icon.png')}
-            style={styles.logo}
-            resizeMode="cover"
-          />
+          <View style={styles.logoFrame}>
+            <Image
+              source={require('../../../assets/images/icon.png')}
+              style={styles.logo}
+              resizeMode="cover"
+            />
+          </View>
           <View style={styles.brandTextWrap}>
             <Text style={styles.brandTitle}>HTH</Text>
-            <Text style={styles.brandSubtitle}>
-              {gpsCoords ? 'Đang gợi ý xung quanh vị trí của bạn' : 'Ăn vặt, đồ cá nhân & thuê váy'}
+            <Text style={styles.brandSubtitle} numberOfLines={1}>
+              {gpsCoords
+                ? 'Đang gợi ý quanh vị trí của bạn'
+                : 'Ăn vặt, đồ cá nhân & thuê váy'}
             </Text>
           </View>
           <TouchableOpacity
             style={[styles.gpsBtn, gpsCoords && styles.gpsBtnActive]}
             onPress={gpsCoords ? handleClearGps : handleUseGps}
             disabled={locLoading}
+            activeOpacity={0.8}
           >
             {locLoading ? (
-              <ActivityIndicator size="small" color={COLORS.primary} />
+              <ActivityIndicator size="small" color={THEME.primary} />
             ) : (
-              <Text style={[styles.gpsBtnText, gpsCoords && styles.gpsBtnTextActive]}>
-                {gpsCoords ? '✕ GPS' : '🧭 Gần tôi'}
-              </Text>
+              <>
+                <Ionicons
+                  name={gpsCoords ? 'close-circle' : 'locate'}
+                  size={15}
+                  color={gpsCoords ? THEME.primary : '#92400E'}
+                />
+                <Text style={[styles.gpsBtnText, gpsCoords && styles.gpsBtnTextActive]}>
+                  {gpsCoords ? 'Tắt GPS' : 'Gần tôi'}
+                </Text>
+              </>
             )}
           </TouchableOpacity>
         </View>
 
         <View style={styles.searchWrap}>
-          <Text style={styles.searchIcon}>🔍</Text>
+          <Ionicons name="search-outline" size={18} color={THEME.textMuted} />
           <TextInput
             style={styles.searchInput}
             placeholder="Tìm tên quán, món ăn, đường, phường..."
-            placeholderTextColor={COLORS.muted}
+            placeholderTextColor="#9A9086"
             value={keyword}
             onChangeText={setKeyword}
             returnKeyType="search"
           />
           {keyword.length > 0 && (
-            <TouchableOpacity onPress={() => setKeyword('')} style={styles.clearBtn}>
-              <Text style={styles.clearBtnText}>✕</Text>
+            <TouchableOpacity onPress={() => setKeyword('')} hitSlop={8}>
+              <Ionicons name="close-circle" size={18} color="#9A9086" />
             </TouchableOpacity>
           )}
         </View>
@@ -380,6 +439,7 @@ export default function HomeScreen() {
               setCategorySlug('');
               setSubTypes([]);
             }}
+            activeOpacity={0.8}
           >
             <Text style={[styles.chipText, categorySlug === '' && styles.chipTextActive]}>
               Tất cả
@@ -395,6 +455,7 @@ export default function HomeScreen() {
                   setCategorySlug(cat.slug);
                   setSubTypes([]);
                 }}
+                activeOpacity={0.8}
               >
                 <Text style={[styles.chipText, active && styles.chipTextActive]}>
                   {getCategoryEmoji(cat.icon)} {cat.name}
@@ -415,7 +476,10 @@ export default function HomeScreen() {
               onPress={() => setSubTypes([])}
             >
               <Text
-                style={[styles.chipSubText, subTypes.length === 0 && styles.chipSubTextActive]}
+                style={[
+                  styles.chipSubText,
+                  subTypes.length === 0 && styles.chipSubTextActive,
+                ]}
               >
                 Tất cả {activeCategory.name}
               </Text>
@@ -452,7 +516,7 @@ export default function HomeScreen() {
                       styles.chipSubTextActive,
                   ]}
                 >
-                  🔥🍲 Nướng &amp; Lẩu
+                  🔥 Nướng &amp; Lẩu
                 </Text>
               </TouchableOpacity>
             )}
@@ -474,7 +538,7 @@ export default function HomeScreen() {
                       styles.chipSubTextActive,
                   ]}
                 >
-                  👗🌸 Váy &amp; Áo dài
+                  👗 Váy &amp; Áo dài
                 </Text>
               </TouchableOpacity>
             )}
@@ -491,7 +555,10 @@ export default function HomeScreen() {
               onPress={() => setSortBy('default')}
             >
               <Text
-                style={[styles.sortPillText, sortBy === 'default' && styles.sortPillTextActive]}
+                style={[
+                  styles.sortPillText,
+                  sortBy === 'default' && styles.sortPillTextActive,
+                ]}
               >
                 Mặc định
               </Text>
@@ -517,7 +584,10 @@ export default function HomeScreen() {
               onPress={() => setSortBy('rating')}
             >
               <Text
-                style={[styles.sortPillText, sortBy === 'rating' && styles.sortPillTextActive]}
+                style={[
+                  styles.sortPillText,
+                  sortBy === 'rating' && styles.sortPillTextActive,
+                ]}
               >
                 Đánh giá cao
               </Text>
@@ -528,14 +598,21 @@ export default function HomeScreen() {
 
       {errorMsg ? (
         <View style={styles.centerBox}>
+          <View style={styles.emptyIconCircle}>
+            <Ionicons name="cloud-offline-outline" size={32} color={THEME.danger} />
+          </View>
           <Text style={styles.errorText}>{errorMsg}</Text>
-          <TouchableOpacity style={styles.btnPrimary} onPress={() => fetchStores(0, false)}>
-            <Text style={styles.btnPrimaryText}>Thử lại</Text>
+          <TouchableOpacity
+            style={styles.centerBtn}
+            onPress={() => fetchStores(0, false)}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.centerBtnText}>Thử lại</Text>
           </TouchableOpacity>
         </View>
       ) : loading && stores.length === 0 ? (
         <View style={styles.centerBox}>
-          <ActivityIndicator size="large" color={COLORS.primary} />
+          <ActivityIndicator size="large" color={THEME.primary} />
           <Text style={styles.mutedText}>Đang tải danh sách quán...</Text>
         </View>
       ) : (
@@ -544,10 +621,12 @@ export default function HomeScreen() {
           keyExtractor={(item) => item.id}
           renderItem={renderStoreItem}
           contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
-              tintColor={COLORS.primary}
+              tintColor={THEME.primary}
+              colors={[THEME.primary]}
               onRefresh={() => {
                 setRefreshing(true);
                 fetchStores(0, false);
@@ -562,19 +641,26 @@ export default function HomeScreen() {
           }}
           ListEmptyComponent={
             <View style={styles.centerBox}>
-              <Text style={styles.mutedText}>Không tìm thấy quán phù hợp.</Text>
+              <View style={styles.emptyIconCircle}>
+                <Ionicons name="search-outline" size={30} color={THEME.primary} />
+              </View>
+              <Text style={styles.emptyTitle}>Không tìm thấy quán phù hợp</Text>
+              <Text style={styles.mutedText}>
+                Thử đổi từ khóa khác hoặc bỏ bớt bộ lọc danh mục nhé.
+              </Text>
               <TouchableOpacity
-                style={styles.btnPrimary}
+                style={styles.centerBtn}
                 onPress={() => router.push('/(tabs)/add')}
+                activeOpacity={0.85}
               >
-                <Text style={styles.btnPrimaryText}>Thêm quán này ngay</Text>
+                <Text style={styles.centerBtnText}>Đề xuất quán mới</Text>
               </TouchableOpacity>
             </View>
           }
           ListFooterComponent={
             loadingMore ? (
               <View style={styles.footerLoader}>
-                <ActivityIndicator size="small" color={COLORS.primary} />
+                <ActivityIndicator size="small" color={THEME.primary} />
               </View>
             ) : undefined
           }
@@ -585,177 +671,451 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: COLORS.bg },
+  safeArea: { flex: 1, backgroundColor: THEME.bg },
   header: {
-    backgroundColor: COLORS.white,
+    backgroundColor: THEME.surface,
     paddingHorizontal: 14,
     paddingTop: 10,
-    paddingBottom: 10,
+    paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-    gap: 8,
+    borderBottomColor: THEME.border,
+    gap: 10,
+    elevation: 2,
+    shadowColor: THEME.shadow,
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
   },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  logo: { width: 38, height: 38, borderRadius: 10, backgroundColor: COLORS.cream },
+  logoFrame: {
+    width: 42,
+    height: 42,
+    borderRadius: 13,
+    backgroundColor: THEME.accentSoft,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    overflow: 'hidden',
+  },
+  logo: { width: '100%', height: '100%' },
   brandTextWrap: { flex: 1 },
-  brandTitle: { fontSize: 19, fontWeight: '800', color: COLORS.text },
-  brandSubtitle: { fontSize: 12, color: COLORS.muted, marginTop: 1 },
+  brandTitle: {
+    fontSize: 20,
+    lineHeight: 24,
+    fontWeight: '900',
+    color: THEME.text,
+    letterSpacing: 0.3,
+    includeFontPadding: false,
+  },
+  brandSubtitle: {
+    fontSize: 12,
+    lineHeight: 16,
+    color: THEME.textMuted,
+    marginTop: 1,
+    includeFontPadding: false,
+  },
   gpsBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 7,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.bg,
+    borderColor: '#FCD34D',
+    backgroundColor: THEME.accentSoft,
   },
-  gpsBtnActive: { backgroundColor: COLORS.primarySoft, borderColor: COLORS.primary },
-  gpsBtnText: { fontSize: 12, fontWeight: '700', color: COLORS.textSecondary },
-  gpsBtnTextActive: { color: COLORS.primary },
+  gpsBtnActive: {
+    backgroundColor: THEME.primarySoft,
+    borderColor: '#F9A8D4',
+  },
+  gpsBtnText: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '700',
+    color: '#92400E',
+    includeFontPadding: false,
+  },
+  gpsBtnTextActive: { color: THEME.primary },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.bg,
+    gap: 8,
+    backgroundColor: THEME.surfaceAlt,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 12,
-    paddingHorizontal: 12,
+    borderColor: THEME.border,
+    borderRadius: 14,
+    paddingHorizontal: 13,
     height: 44,
   },
-  searchIcon: { fontSize: 15, marginRight: 8 },
-  searchInput: { flex: 1, fontSize: 15, color: COLORS.text },
-  clearBtn: { padding: 4 },
-  clearBtnText: { fontSize: 14, color: COLORS.muted, fontWeight: '700' },
-  chipsScroll: { gap: 8, paddingVertical: 2 },
-  chip: {
-    paddingHorizontal: 13,
-    paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: COLORS.bg,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+    color: THEME.text,
+    includeFontPadding: false,
+    paddingVertical: 0,
   },
-  chipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  chipText: { fontSize: 13, fontWeight: '600', color: COLORS.textSecondary },
-  chipTextActive: { color: COLORS.white },
+  chipsScroll: { gap: 8, paddingVertical: 1 },
+  chip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: THEME.surfaceAlt,
+    borderWidth: 1,
+    borderColor: THEME.border,
+  },
+  chipActive: {
+    backgroundColor: THEME.primary,
+    borderColor: THEME.primary,
+  },
+  chipText: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+    color: THEME.text,
+    includeFontPadding: false,
+  },
+  chipTextActive: { color: '#FFFFFF', fontWeight: '700' },
   chipsScrollSub: { gap: 6, paddingBottom: 2 },
   chipSub: {
     paddingHorizontal: 11,
-    paddingVertical: 5,
+    paddingVertical: 6,
     borderRadius: 999,
-    backgroundColor: COLORS.cream,
+    backgroundColor: THEME.accentSoft,
     borderWidth: 1,
-    borderColor: '#fed7aa',
+    borderColor: '#FDE68A',
   },
-  chipSubActive: { backgroundColor: COLORS.amberDark, borderColor: COLORS.amberDark },
-  chipSubText: { fontSize: 12, fontWeight: '600', color: '#9a3412' },
-  chipSubTextActive: { color: COLORS.white },
+  chipSubActive: {
+    backgroundColor: '#D97706',
+    borderColor: '#D97706',
+  },
+  chipSubText: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600',
+    color: '#92400E',
+    includeFontPadding: false,
+  },
+  chipSubTextActive: { color: '#FFFFFF' },
   sortRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 2,
+    gap: 8,
+    flexWrap: 'wrap',
   },
-  countText: { fontSize: 12, color: COLORS.muted, fontWeight: '600' },
+  countText: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: THEME.textMuted,
+    fontWeight: '700',
+    includeFontPadding: false,
+  },
   sortBtns: { flexDirection: 'row', gap: 6 },
   sortPill: {
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 8,
-    backgroundColor: COLORS.bg,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  sortPillActive: { backgroundColor: COLORS.primarySoft, borderColor: COLORS.primary },
-  sortPillText: { fontSize: 11, fontWeight: '600', color: COLORS.muted },
-  sortPillTextActive: { color: COLORS.primary },
-  listContent: { padding: 14, gap: 12, paddingBottom: 24 },
-  card: {
-    backgroundColor: COLORS.white,
-    borderRadius: 16,
-    padding: 13,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    gap: 10,
-  },
-  cardClosed: { opacity: 0.72 },
-  cardPressed: { opacity: 0.92, transform: [{ scale: 0.99 }] },
-  cardTop: { flexDirection: 'row', gap: 12 },
-  thumbWrap: { width: 82, height: 82, position: 'relative' },
-  thumbImg: { width: 82, height: 82, borderRadius: 12, backgroundColor: COLORS.cream },
-  thumbPlaceholder: {
-    width: 82,
-    height: 82,
-    borderRadius: 12,
-    backgroundColor: COLORS.cream,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  thumbEmoji: { fontSize: 32 },
-  photoCountBadge: {
-    position: 'absolute',
-    right: 4,
-    bottom: 4,
-    backgroundColor: 'rgba(15,23,42,0.72)',
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  photoCountText: { fontSize: 10, color: COLORS.white, fontWeight: '700' },
-  cardInfo: { flex: 1, gap: 3 },
-  storeName: { fontSize: 16, fontWeight: '700', color: COLORS.text },
-  storeArea: { fontSize: 12, fontWeight: '600', color: COLORS.primaryDark },
-  storeAddress: { fontSize: 13, color: COLORS.textSecondary, lineHeight: 18 },
-  badgesRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 3 },
-  badge: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 },
-  badgeRating: { backgroundColor: COLORS.warnBg },
-  badgeRatingText: { fontSize: 11, fontWeight: '700', color: COLORS.warnText },
-  badgeInfo: { backgroundColor: COLORS.infoBg },
-  badgeInfoText: { fontSize: 11, fontWeight: '600', color: COLORS.infoText },
-  badgeCat: { backgroundColor: COLORS.primarySoft },
-  badgeCatText: { fontSize: 11, fontWeight: '600', color: COLORS.primaryDark },
-  badgeSub: { backgroundColor: COLORS.cream },
-  badgeSubText: { fontSize: 11, fontWeight: '600', color: '#9a3412' },
-  badgeErr: { backgroundColor: COLORS.errBg },
-  badgeErrText: { fontSize: 11, fontWeight: '700', color: COLORS.errText },
-  badgeNeutral: { backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.border },
-  badgeNeutralText: { fontSize: 11, fontWeight: '600', color: COLORS.textSecondary },
-  directionNote: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
-    backgroundColor: COLORS.bg,
     paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 8,
-  },
-  cardActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  btnPrimary: {
-    flex: 1,
-    backgroundColor: COLORS.primary,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    alignItems: 'center',
-  },
-  btnPrimaryText: { color: COLORS.white, fontSize: 14, fontWeight: '700' },
-  btnFav: {
-    width: 44,
-    height: 40,
-    borderRadius: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: THEME.surfaceAlt,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.white,
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderColor: THEME.border,
   },
-  btnFavText: { fontSize: 18 },
-  centerBox: {
-    flex: 1,
-    padding: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
+  sortPillActive: {
+    backgroundColor: THEME.primarySoft,
+    borderColor: THEME.primary,
+  },
+  sortPillText: {
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '600',
+    color: THEME.textMuted,
+    includeFontPadding: false,
+  },
+  sortPillTextActive: { color: THEME.primary, fontWeight: '700' },
+  listContent: {
+    paddingHorizontal: 14,
+    paddingTop: 14,
+    paddingBottom: 36,
     gap: 12,
   },
-  mutedText: { fontSize: 14, color: COLORS.muted, textAlign: 'center' },
-  errorText: { fontSize: 14, color: COLORS.errText, textAlign: 'center' },
-  footerLoader: { paddingVertical: 16, alignItems: 'center' },
+  card: {
+    backgroundColor: THEME.surface,
+    borderRadius: 20,
+    padding: 13,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    gap: 10,
+    elevation: 2,
+    shadowColor: THEME.shadow,
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+  },
+  cardClosed: { opacity: 0.72 },
+  cardPressed: { opacity: 0.94, transform: [{ scale: 0.99 }] },
+  cardTop: { flexDirection: 'row', gap: 12 },
+  thumbWrap: { width: 88, height: 88, position: 'relative' },
+  thumbImg: {
+    width: 88,
+    height: 88,
+    borderRadius: 15,
+    backgroundColor: THEME.surfaceAlt,
+  },
+  thumbPlaceholder: {
+    width: 88,
+    height: 88,
+    borderRadius: 15,
+    backgroundColor: THEME.accentSoft,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  thumbInnerCircle: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: 'rgba(255,255,255,0.72)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  thumbEmoji: { fontSize: 28 },
+  photoCountBadge: {
+    position: 'absolute',
+    right: 5,
+    bottom: 5,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: 'rgba(31, 26, 23, 0.78)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  photoCountText: {
+    fontSize: 10,
+    lineHeight: 13,
+    color: '#FFFFFF',
+    fontWeight: '700',
+    includeFontPadding: false,
+  },
+  ratingOverlay: {
+    position: 'absolute',
+    left: 5,
+    top: 5,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  ratingOverlayText: {
+    fontSize: 10,
+    lineHeight: 13,
+    fontWeight: '800',
+    color: THEME.text,
+    includeFontPadding: false,
+  },
+  cardInfo: { flex: 1, gap: 4 },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  storeName: {
+    flex: 1,
+    fontSize: 15,
+    lineHeight: 21,
+    fontWeight: '800',
+    color: THEME.text,
+    includeFontPadding: false,
+  },
+  favCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: THEME.surfaceAlt,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  favCircleActive: {
+    backgroundColor: THEME.primarySoft,
+  },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  storeArea: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '700',
+    color: THEME.primary,
+    includeFontPadding: false,
+  },
+  storeAddress: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: THEME.textMuted,
+    includeFontPadding: false,
+  },
+  badgesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 2,
+  },
+  badge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  badgeCat: { backgroundColor: THEME.primarySoft },
+  badgeCatText: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '700',
+    color: THEME.primary,
+    includeFontPadding: false,
+  },
+  badgeSub: { backgroundColor: THEME.accentSoft },
+  badgeSubText: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '600',
+    color: '#92400E',
+    includeFontPadding: false,
+  },
+  badgeDist: { backgroundColor: '#CCFBF1' },
+  badgeDistText: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '700',
+    color: '#0F766E',
+    includeFontPadding: false,
+  },
+  badgeErr: { backgroundColor: THEME.dangerSoft },
+  badgeErrText: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '700',
+    color: THEME.danger,
+    includeFontPadding: false,
+  },
+  reviewCountText: {
+    fontSize: 11,
+    lineHeight: 14,
+    color: THEME.textMuted,
+    includeFontPadding: false,
+  },
+  directionNoteBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    backgroundColor: THEME.bg,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderWidth: 1,
+    borderColor: THEME.border,
+  },
+  directionNote: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 17,
+    color: THEME.textMuted,
+    includeFontPadding: false,
+  },
+  cardFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingTop: 2,
+    borderTopWidth: 1,
+    borderTopColor: '#F4EFE7',
+  },
+  priceWrap: { flex: 1 },
+  pricePill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: THEME.surfaceAlt,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  priceText: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '700',
+    color: THEME.text,
+    includeFontPadding: false,
+  },
+  detailHint: {
+    fontSize: 12,
+    lineHeight: 16,
+    color: '#9A9086',
+    includeFontPadding: false,
+  },
+  btnDirection: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: THEME.primary,
+    paddingVertical: 9,
+    paddingHorizontal: 15,
+    borderRadius: 999,
+  },
+  btnDirectionText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    lineHeight: 17,
+    fontWeight: '700',
+    includeFontPadding: false,
+  },
+  centerBox: {
+    flex: 1,
+    padding: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  emptyIconCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: THEME.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  emptyTitle: {
+    fontSize: 17,
+    lineHeight: 23,
+    fontWeight: '800',
+    color: THEME.text,
+    textAlign: 'center',
+  },
+  centerBtn: {
+    alignSelf: 'center',
+    backgroundColor: THEME.primary,
+    paddingVertical: 12,
+    paddingHorizontal: 26,
+    borderRadius: 999,
+    marginTop: 6,
+  },
+  centerBtnText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+    includeFontPadding: false,
+  },
+  mutedText: { fontSize: 14, lineHeight: 20, color: THEME.textMuted, textAlign: 'center' },
+  errorText: { fontSize: 14, lineHeight: 20, color: THEME.danger, textAlign: 'center' },
+  footerLoader: { paddingVertical: 18, alignItems: 'center' },
 });

@@ -63,3 +63,20 @@ export const Spacing = {
 
 export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
 export const MaxContentWidth = 800;
+
+export const THEME = {
+  bg: '#FAF6F0',          // Nền kem ấm hợp logo hoa hướng dương
+  surface: '#FFFFFF',     // Nền card nổi
+  surfaceAlt: '#F3EDE4',  // Nền ô tìm kiếm / input / ảnh chờ
+  primary: '#C92A58',     // Đỏ berry dịu mắt hơn đỏ chói cũ
+  primarySoft: '#FDE8EE', // Nền nhạt cho chip / icon tim
+  accent: '#F59E0B',      // Vàng hoa hướng dương
+  accentSoft: '#FEF3C7',  // Nền badge sao / nút Gần tôi
+  text: '#1F1A17',        // Chữ chính nâu đen ấm
+  textMuted: '#736B63',   // Chữ phụ
+  border: '#E9E1D6',      // Viền mảnh dịu mắt
+  danger: '#DC2626',
+  dangerSoft: '#FEE2E2',
+  success: '#15803D',
+  shadow: '#3B2818',
+} as const;
