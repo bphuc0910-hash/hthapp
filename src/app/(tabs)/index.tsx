@@ -1,3 +1,4 @@
+import { AppAlertModal, type AppAlertType } from '@/components/AppAlertModal';
 import { SakuraBackdrop } from '@/components/SakuraBackdrop';
 import { PAGE_SIZE } from '@/constants/config';
 import { SAKURA_UI, THEME } from '@/constants/theme';
@@ -17,10 +18,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Image,
   Linking,
@@ -39,9 +39,59 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 const normalizeText = (value?: string | null) =>
   (value ?? '').trim().toLowerCase();
 
+const NETWORK_ERROR_KEYWORDS = [
+  'unknownhostexception',
+  'unable to resolve host',
+  'no address associated with hostname',
+  'fetch failed',
+  'network request failed',
+  'failed to fetch',
+  'network error',
+  'authretryablefetcherror',
+  'econnreset',
+  'etimedout',
+  'timed out',
+  'timeout',
+  'socket',
+];
+
+function extractErrorInfo(err: unknown): { message?: string; name?: string } {
+  if (err instanceof Error) {
+    return { message: err.message, name: err.name };
+  }
+  if (err && typeof err === 'object') {
+    const record = err as { message?: unknown; name?: unknown };
+    return {
+      message: typeof record.message === 'string' ? record.message : undefined,
+      name: typeof record.name === 'string' ? record.name : undefined,
+    };
+  }
+  return {};
+}
+
+function isNetworkErrorMessage(raw?: string | null, errorName?: string | null): boolean {
+  const combined = `${errorName ?? ''} ${raw ?? ''}`.toLowerCase();
+  return NETWORK_ERROR_KEYWORDS.some((kw) => combined.includes(kw));
+}
+
+function getFriendlyErrorMessage(
+  raw?: string | null,
+  fallback = 'Không tải được dữ liệu quán. Vui lòng thử lại sau.',
+  errorName?: string | null
+): string {
+  if (isNetworkErrorMessage(raw, errorName)) {
+    return 'Không có kết nối mạng. Vui lòng kiểm tra Wi-Fi hoặc 4G rồi thử lại nhé.';
+  }
+  if (!raw) return fallback;
+  return raw;
+}
+
 export default function HomeScreen() {
   const router = useRouter();
   const { favoriteIds, toggleFavorite } = useAuth();
+
+  const fetchReqIdRef = useRef(0);
+  const manualGpsRef = useRef(false);
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [subcategories, setSubcategories] = useState<Subcategory[]>([]);
@@ -58,12 +108,28 @@ export default function HomeScreen() {
   const [filterVisible, setFilterVisible] = useState(false);
   const [draftSortBy, setDraftSortBy] = useState<SortMode>('default');
   const [draftCategorySlug, setDraftCategorySlug] = useState('');
+  const [loginPromptVisible, setLoginPromptVisible] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [locLoading, setLocLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isNetworkErr, setIsNetworkErr] = useState(false);
+
+  const [alertState, setAlertState] = useState<{
+    visible: boolean;
+    type: AppAlertType;
+    title: string;
+    message: string;
+  }>({ visible: false, type: 'info', title: '', message: '' });
+
+  const showAlert = useCallback(
+    (type: AppAlertType, title: string, message: string) => {
+      setAlertState({ visible: true, type, title, message });
+    },
+    []
+  );
 
   const subTypesKey = subTypes.join(',');
 
@@ -72,68 +138,147 @@ export default function HomeScreen() {
     return () => clearTimeout(timer);
   }, [keyword]);
 
-  useEffect(() => {
+  const loadCategories = useCallback(async () => {
     if (!supabase) return;
-    Promise.all([
-      supabase
-        .from('categories')
-        .select('id, slug, name, icon')
-        .eq('is_active', true)
-        .order('sort_order', { ascending: true }),
-      supabase
-        .from('subcategories')
-        .select('id, category_id, slug, name, icon')
-        .eq('is_active', true)
-        .order('sort_order', { ascending: true }),
-    ]).then(([catRes, subRes]) => {
+    try {
+      const [catRes, subRes] = await Promise.all([
+        supabase
+          .from('categories')
+          .select('id, slug, name, icon')
+          .eq('is_active', true)
+          .order('sort_order', { ascending: true }),
+        supabase
+          .from('subcategories')
+          .select('id, category_id, slug, name, icon')
+          .eq('is_active', true)
+          .order('sort_order', { ascending: true }),
+      ]);
       if (catRes.data) setCategories(catRes.data);
       if (subRes.data) setSubcategories(subRes.data);
-    });
+    } catch {
+      // Im lặng khi mất mạng, sẽ thử tải lại khi người dùng bấm Thử lại
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCategories();
+  }, [loadCategories]);
+
+  // Tự động lấy tọa độ ở nền ngay khi mở app để hiện số km trên thẻ quán
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadLocationSilently = async () => {
+      try {
+        let perm = await Location.getForegroundPermissionsAsync();
+        if (perm.status !== 'granted' && perm.canAskAgain) {
+          perm = await Location.requestForegroundPermissionsAsync();
+        }
+        if (perm.status !== 'granted' || cancelled) return;
+
+        const lastKnown = await Location.getLastKnownPositionAsync();
+        if (lastKnown && !cancelled && !manualGpsRef.current) {
+          setGpsCoords({
+            lat: Number(lastKnown.coords.latitude.toFixed(6)),
+            lng: Number(lastKnown.coords.longitude.toFixed(6)),
+          });
+        }
+
+        const current = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        });
+        if (cancelled || manualGpsRef.current) return;
+
+        const prev = lastKnown?.coords;
+        const moved =
+          !prev ||
+          Math.abs(current.coords.latitude - prev.latitude) > 0.001 ||
+          Math.abs(current.coords.longitude - prev.longitude) > 0.001;
+
+        if (moved) {
+          setGpsCoords({
+            lat: Number(current.coords.latitude.toFixed(6)),
+            lng: Number(current.coords.longitude.toFixed(6)),
+          });
+        }
+      } catch {
+        // Im lặng khi mới mở app (tránh bật popup nếu chưa bật GPS)
+      }
+    };
+
+    loadLocationSilently();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const fetchStores = useCallback(
     async (offset: number, append: boolean) => {
+      const reqId = ++fetchReqIdRef.current;
+
       if (!supabase) {
-        setErrorMsg('Chưa cấu hình Supabase.');
+        if (reqId !== fetchReqIdRef.current) return;
+        setIsNetworkErr(false);
+        setErrorMsg('Chưa cấu hình kết nối Supabase.');
         setLoading(false);
+        setLoadingMore(false);
+        setRefreshing(false);
         return;
       }
 
       if (append) setLoadingMore(true);
       else setLoading(true);
       setErrorMsg(null);
+      setIsNetworkErr(false);
 
       const effectiveSort: SortMode =
         sortBy === 'distance' && !gpsCoords ? 'default' : sortBy;
 
-      const { data, error } = await supabase.rpc('search_stores', {
-        p_keyword: debouncedKeyword || null,
-        p_category_slug: categorySlug || null,
-        p_sub_types: subTypesKey ? subTypesKey.split(',').filter(Boolean) : null,
-        p_province_name: null,
-        p_ward_name: null,
-        p_user_lat: gpsCoords?.lat ?? null,
-        p_user_lng: gpsCoords?.lng ?? null,
-        p_max_distance_km: null,
-        p_sort_by: effectiveSort,
-        p_include_closed: true,
-        p_limit: PAGE_SIZE,
-        p_offset: offset,
-      });
+      try {
+        const { data, error } = await supabase.rpc('search_stores', {
+          p_keyword: debouncedKeyword || null,
+          p_category_slug: categorySlug || null,
+          p_sub_types: subTypesKey ? subTypesKey.split(',').filter(Boolean) : null,
+          p_province_name: null,
+          p_ward_name: null,
+          p_user_lat: gpsCoords?.lat ?? null,
+          p_user_lng: gpsCoords?.lng ?? null,
+          p_max_distance_km: null,
+          p_sort_by: effectiveSort,
+          p_include_closed: true,
+          p_limit: PAGE_SIZE,
+          p_offset: offset,
+        });
 
-      if (error) {
-        setErrorMsg(error.message || 'Không tải được dữ liệu quán.');
-      } else {
-        const rows = (data || []) as Store[];
-        setStores((prev) => (append ? [...prev, ...rows] : rows));
-        setTotalCount(
-          rows.length > 0 ? Number(rows[0].total_count || rows.length) : append ? offset : 0
-        );
+        if (reqId !== fetchReqIdRef.current) return;
+
+        if (error) {
+          const info = extractErrorInfo(error);
+          setIsNetworkErr(isNetworkErrorMessage(info.message, info.name));
+          setErrorMsg(getFriendlyErrorMessage(info.message, undefined, info.name));
+        } else {
+          const rows = (data || []) as Store[];
+          setStores((prev) => (append ? [...prev, ...rows] : rows));
+          setTotalCount(
+            rows.length > 0
+              ? Number(rows[0].total_count || rows.length)
+              : append
+                ? offset
+                : 0
+          );
+        }
+      } catch (err: unknown) {
+        if (reqId !== fetchReqIdRef.current) return;
+        const info = extractErrorInfo(err);
+        setIsNetworkErr(isNetworkErrorMessage(info.message, info.name));
+        setErrorMsg(getFriendlyErrorMessage(info.message, undefined, info.name));
+      } finally {
+        if (reqId === fetchReqIdRef.current) {
+          setLoading(false);
+          setLoadingMore(false);
+          setRefreshing(false);
+        }
       }
-
-      setLoading(false);
-      setLoadingMore(false);
-      setRefreshing(false);
     },
     [debouncedKeyword, categorySlug, subTypesKey, sortBy, gpsCoords]
   );
@@ -142,30 +287,59 @@ export default function HomeScreen() {
     fetchStores(0, false);
   }, [fetchStores]);
 
-  const handleUseGps = async () => {
+  const handleRetry = () => {
+    if (categories.length === 0 || subcategories.length === 0) {
+      loadCategories();
+    }
+    fetchStores(0, false);
+  };
+
+  const fetchCurrentGpsCoords = async (): Promise<
+    | { ok: true; coords: { lat: number; lng: number } }
+    | { ok: false; reason: 'denied' | 'error' }
+  > => {
     setLocLoading(true);
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert(
-          'Chưa có quyền vị trí',
-          'Hãy cho phép quyền vị trí trong Cài đặt để tìm quán gần bạn.'
-        );
-        return;
+        return { ok: false, reason: 'denied' };
       }
       const pos = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
       });
-      setGpsCoords({
+      const coords = {
         lat: Number(pos.coords.latitude.toFixed(6)),
         lng: Number(pos.coords.longitude.toFixed(6)),
-      });
-      setSortBy('distance');
+      };
+      manualGpsRef.current = true;
+      setGpsCoords(coords);
+      return { ok: true, coords };
     } catch {
-      Alert.alert('Lỗi GPS', 'Không lấy được vị trí hiện tại. Hãy thử lại sau.');
+      return { ok: false, reason: 'error' };
     } finally {
       setLocLoading(false);
     }
+  };
+
+  const handleUseGps = async () => {
+    const result = await fetchCurrentGpsCoords();
+    if (!result.ok) {
+      if (result.reason === 'denied') {
+        showAlert(
+          'warning',
+          'Chưa có quyền vị trí',
+          'Hãy cho phép quyền vị trí trong Cài đặt để tìm quán gần bạn.'
+        );
+      } else {
+        showAlert(
+          'error',
+          'Lỗi GPS',
+          'Không lấy được vị trí hiện tại. Vui lòng bật GPS rồi thử lại nhé.'
+        );
+      }
+      return;
+    }
+    setSortBy('distance');
   };
 
   const handleSortDistance = () => {
@@ -194,31 +368,25 @@ export default function HomeScreen() {
     }
 
     if (nextSort === 'distance' && !gpsCoords) {
-      setLocLoading(true);
-      try {
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== 'granted') {
-          Alert.alert(
+      const result = await fetchCurrentGpsCoords();
+      if (!result.ok) {
+        if (result.reason === 'denied') {
+          showAlert(
+            'warning',
             'Chưa có quyền vị trí',
             'Hãy cho phép quyền vị trí trong Cài đặt để tìm quán gần bạn.'
           );
-          setSortBy('default');
-          return;
+        } else {
+          showAlert(
+            'error',
+            'Lỗi GPS',
+            'Không lấy được vị trí hiện tại. Vui lòng bật GPS rồi thử lại nhé.'
+          );
         }
-        const pos = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced,
-        });
-        setGpsCoords({
-          lat: Number(pos.coords.latitude.toFixed(6)),
-          lng: Number(pos.coords.longitude.toFixed(6)),
-        });
-        setSortBy('distance');
-      } catch {
-        Alert.alert('Lỗi GPS', 'Không lấy được vị trí hiện tại. Hãy thử lại sau.');
         setSortBy('default');
-      } finally {
-        setLocLoading(false);
+        return;
       }
+      setSortBy('distance');
       return;
     }
 
@@ -236,25 +404,39 @@ export default function HomeScreen() {
   };
 
   const handleToggleFav = async (storeId: string) => {
-    const res = await toggleFavorite(storeId);
-    if (res === 'unauthenticated') {
-      Alert.alert(
-        'Chưa đăng nhập',
-        'Đăng nhập ở tab Tài khoản để lưu quán yêu thích nhé.',
-        [
-          { text: 'Để sau', style: 'cancel' },
-          { text: 'Đăng nhập', onPress: () => router.push('/(tabs)/account') },
-        ]
+    try {
+      const res = await toggleFavorite(storeId);
+      if (res === 'unauthenticated') {
+        setLoginPromptVisible(true);
+      } else if (res === 'error') {
+        showAlert(
+          'error',
+          'Không cập nhật được',
+          'Chưa lưu được quán yêu thích. Vui lòng kiểm tra mạng rồi thử lại nhé.'
+        );
+      }
+    } catch (err: unknown) {
+      const info = extractErrorInfo(err);
+      showAlert(
+        'error',
+        'Không cập nhật được',
+        getFriendlyErrorMessage(
+          info.message,
+          'Chưa lưu được quán yêu thích. Vui lòng thử lại sau.',
+          info.name
+        )
       );
-    } else if (res === 'error') {
-      Alert.alert('Lỗi', 'Không cập nhật được yêu thích.');
     }
   };
 
   const handleOpenDirections = (store: Store) => {
     const url = buildGoogleMapsDirectionUrl(store);
     Linking.openURL(url).catch(() =>
-      Alert.alert('Lỗi', 'Không mở được ứng dụng Google Maps.')
+      showAlert(
+        'error',
+        'Không mở được bản đồ',
+        'Vui lòng kiểm tra ứng dụng Google Maps trên máy rồi thử lại.'
+      )
     );
   };
 
@@ -277,7 +459,6 @@ export default function HomeScreen() {
     const reviewCount = Number(item.review_count || 0);
     const avgRating = Number(item.avg_rating || 0);
 
-    // Lọc bỏ tag trùng lặp (ví dụ "Váy xinh" vừa là danh mục chính vừa là tag phụ)
     const rawSubs: string[] = Array.isArray(item.sub_types) ? item.sub_types : [];
     const seenNames = new Set<string>();
     if (item.category_name) seenNames.add(normalizeText(item.category_name));
@@ -301,7 +482,6 @@ export default function HomeScreen() {
           router.push({ pathname: '/store/[id]', params: { id: item.id } })
         }
       >
-        {/* Chùm hoa trang trí góc dưới trái nằm dưới chữ */}
         <Image
           source={require('../../../assets/images/sakura-cluster.png')}
           style={styles.cornerFlowerLeft}
@@ -456,511 +636,581 @@ export default function HomeScreen() {
   };
 
   return (
-    <SakuraBackdrop>
-      <SafeAreaView style={styles.safeArea} edges={['top']}>
-        <View style={styles.header}>
-          <View style={styles.brandRow}>
-            <View style={styles.logoFrame}>
-              <Image
-                source={require('../../../assets/images/icon.png')}
-                style={styles.logo}
-                resizeMode="cover"
-              />
-            </View>
+    <View style={styles.flex}>
+      <SakuraBackdrop>
+        <SafeAreaView style={styles.safeArea} edges={['top']}>
+          <View style={styles.header}>
+            <View style={styles.brandRow}>
+              <View style={styles.logoFrame}>
+                <Image
+                  source={require('../../../assets/images/icon.png')}
+                  style={styles.logo}
+                  resizeMode="cover"
+                />
+              </View>
 
-            <View style={styles.searchWrap}>
-              <Ionicons name="search-outline" size={19} color="#634B57" />
-              <TextInput
-                style={styles.searchInput}
-                placeholder="Tìm tên quán, món ăn, đường, phường..."
-                placeholderTextColor="#9D8390"
-                value={keyword}
-                onChangeText={setKeyword}
-                returnKeyType="search"
-              />
-              {keyword.length > 0 && (
-                <TouchableOpacity onPress={() => setKeyword('')} hitSlop={8}>
-                  <Ionicons name="close-circle" size={18} color="#B593A3" />
-                </TouchableOpacity>
-              )}
-              <TouchableOpacity
-                style={styles.filterBtn}
-                onPress={handleOpenFilter}
-                activeOpacity={0.8}
-                hitSlop={6}
-              >
-                <Ionicons name="options-outline" size={17} color={THEME.primary} />
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipsScroll}
-          >
-            <TouchableOpacity
-              onPress={() => {
-                setCategorySlug('');
-                setSubTypes([]);
-              }}
-              activeOpacity={0.85}
-            >
-              {categorySlug === '' ? (
-                <LinearGradient
-                  colors={[THEME.primaryStart, THEME.primaryEnd]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={[styles.chip, styles.chipActive]}
-                >
-                  <Ionicons name="grid" size={15} color="#FFFFFF" />
-                  <Text style={styles.chipTextActive}>Tất cả</Text>
-                </LinearGradient>
-              ) : (
-                <View style={styles.chip}>
-                  <Ionicons name="grid-outline" size={15} color={THEME.primary} />
-                  <Text style={styles.chipText}>Tất cả</Text>
-                </View>
-              )}
-            </TouchableOpacity>
-
-            {categories.map((cat) => {
-              const active = categorySlug === cat.slug;
-              return (
+              <View style={styles.searchWrap}>
+                <Ionicons name="search-outline" size={19} color="#634B57" />
+                <TextInput
+                  style={styles.searchInput}
+                  placeholder="Tìm tên quán, món ăn, đường, phường..."
+                  placeholderTextColor="#9D8390"
+                  value={keyword}
+                  onChangeText={setKeyword}
+                  returnKeyType="search"
+                />
+                {keyword.length > 0 && (
+                  <TouchableOpacity onPress={() => setKeyword('')} hitSlop={8}>
+                    <Ionicons name="close-circle" size={18} color="#B593A3" />
+                  </TouchableOpacity>
+                )}
                 <TouchableOpacity
-                  key={cat.id}
-                  onPress={() => {
-                    setCategorySlug(cat.slug);
-                    setSubTypes([]);
-                  }}
-                  activeOpacity={0.85}
+                  style={styles.filterBtn}
+                  onPress={handleOpenFilter}
+                  activeOpacity={0.8}
+                  hitSlop={6}
                 >
-                  {active ? (
-                    <LinearGradient
-                      colors={[THEME.primaryStart, THEME.primaryEnd]}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 0 }}
-                      style={[styles.chip, styles.chipActive]}
-                    >
-                      <Text style={styles.chipEmoji}>{getCategoryEmoji(cat.icon)}</Text>
-                      <Text style={styles.chipTextActive}>{cat.name}</Text>
-                    </LinearGradient>
-                  ) : (
-                    <View style={styles.chip}>
-                      <Text style={styles.chipEmoji}>{getCategoryEmoji(cat.icon)}</Text>
-                      <Text style={styles.chipText}>{cat.name}</Text>
-                    </View>
-                  )}
+                  <Ionicons name="options-outline" size={17} color={THEME.primary} />
                 </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
+              </View>
+            </View>
 
-          {currentSubs.length > 0 && activeCategory && (
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.chipsScrollSub}
+              contentContainerStyle={styles.chipsScroll}
             >
               <TouchableOpacity
-                style={[styles.chipSub, subTypes.length === 0 && styles.chipSubActive]}
-                onPress={() => setSubTypes([])}
-              >
-                <Text
-                  style={[
-                    styles.chipSubText,
-                    subTypes.length === 0 && styles.chipSubTextActive,
-                  ]}
-                >
-                  Tất cả {activeCategory.name}
-                </Text>
-              </TouchableOpacity>
-              {currentSubs.map((sc) => {
-                const active = subTypes.length === 1 && subTypes[0] === sc.slug;
-                return (
-                  <TouchableOpacity
-                    key={sc.id}
-                    style={[styles.chipSub, active && styles.chipSubActive]}
-                    onPress={() => setSubTypes([sc.slug])}
-                  >
-                    <Text
-                      style={[styles.chipSubText, active && styles.chipSubTextActive]}
-                    >
-                      {getCategoryEmoji(sc.icon)} {sc.name}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-              {categorySlug === 'do-an' && (
-                <TouchableOpacity
-                  style={[
-                    styles.chipSub,
-                    subTypes.includes('do-nuong') &&
-                      subTypes.includes('lau') &&
-                      styles.chipSubActive,
-                  ]}
-                  onPress={() => setSubTypes(['do-nuong', 'lau'])}
-                >
-                  <Text
-                    style={[
-                      styles.chipSubText,
-                      subTypes.includes('do-nuong') &&
-                        subTypes.includes('lau') &&
-                        styles.chipSubTextActive,
-                    ]}
-                  >
-                    🔥 Nướng &amp; Lẩu
-                  </Text>
-                </TouchableOpacity>
-              )}
-              {categorySlug === 'vay-xinh' && (
-                <TouchableOpacity
-                  style={[
-                    styles.chipSub,
-                    subTypes.includes('vay-xinh') &&
-                      subTypes.includes('ao-dai') &&
-                      styles.chipSubActive,
-                  ]}
-                  onPress={() => setSubTypes(['vay-xinh', 'ao-dai'])}
-                >
-                  <Text
-                    style={[
-                      styles.chipSubText,
-                      subTypes.includes('vay-xinh') &&
-                        subTypes.includes('ao-dai') &&
-                        styles.chipSubTextActive,
-                    ]}
-                  >
-                    👗 Váy &amp; Áo dài
-                  </Text>
-                </TouchableOpacity>
-              )}
-            </ScrollView>
-          )}
-
-          <View style={styles.sortRow}>
-            <View style={styles.countWrap}>
-              <Ionicons name="location-sharp" size={14} color={THEME.primary} />
-              <Text style={styles.countText}>
-                {loading ? 'Đang tải...' : `${totalCount} địa chỉ`}
-              </Text>
-            </View>
-            <View style={styles.sortBtns}>
-              <TouchableOpacity
-                style={[
-                  styles.sortPill,
-                  sortBy === 'default' && styles.sortPillActive,
-                ]}
-                onPress={() => setSortBy('default')}
-                activeOpacity={0.8}
-              >
-                <Ionicons
-                  name="star"
-                  size={12}
-                  color={sortBy === 'default' ? THEME.primary : '#B399A6'}
-                />
-                <Text
-                  style={[
-                    styles.sortPillText,
-                    sortBy === 'default' && styles.sortPillTextActive,
-                  ]}
-                >
-                  Mặc định
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[
-                  styles.sortPill,
-                  sortBy === 'distance' && gpsCoords && styles.sortPillActive,
-                ]}
-                onPress={handleSortDistance}
-                disabled={locLoading}
-                activeOpacity={0.8}
-              >
-                {locLoading ? (
-                  <ActivityIndicator
-                    size="small"
-                    color={THEME.primary}
-                    style={styles.sortSpinner}
-                  />
-                ) : (
-                  <Ionicons
-                    name="time-outline"
-                    size={12}
-                    color={
-                      sortBy === 'distance' && gpsCoords ? THEME.primary : '#8F7783'
-                    }
-                  />
-                )}
-                <Text
-                  style={[
-                    styles.sortPillText,
-                    sortBy === 'distance' && gpsCoords && styles.sortPillTextActive,
-                  ]}
-                >
-                  Gần nhất
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[
-                  styles.sortPill,
-                  sortBy === 'rating' && styles.sortPillActive,
-                ]}
-                onPress={() => setSortBy('rating')}
-                activeOpacity={0.8}
-              >
-                <Ionicons name="star" size={12} color={THEME.accent} />
-                <Text
-                  style={[
-                    styles.sortPillText,
-                    sortBy === 'rating' && styles.sortPillTextActive,
-                  ]}
-                >
-                  Đánh giá cao
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-
-        {errorMsg ? (
-          <View style={styles.centerBox}>
-            <View style={styles.emptyIconCircle}>
-              <Ionicons name="cloud-offline-outline" size={32} color={THEME.danger} />
-            </View>
-            <Text style={styles.errorText}>{errorMsg}</Text>
-            <TouchableOpacity
-              onPress={() => fetchStores(0, false)}
-              activeOpacity={0.85}
-            >
-              <LinearGradient
-                colors={[THEME.primaryStart, THEME.primaryEnd]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.centerBtn}
-              >
-                <Text style={styles.centerBtnText}>Thử lại</Text>
-              </LinearGradient>
-            </TouchableOpacity>
-          </View>
-        ) : loading && stores.length === 0 ? (
-          <View style={styles.centerBox}>
-            <ActivityIndicator size="large" color={THEME.primary} />
-            <Text style={styles.mutedText}>Đang tải danh sách quán...</Text>
-          </View>
-        ) : (
-          <FlatList
-            data={stores}
-            keyExtractor={(item) => item.id}
-            renderItem={renderStoreItem}
-            contentContainerStyle={[
-              styles.listContent,
-              stores.length === 0 && styles.listContentEmpty,
-            ]}
-            showsVerticalScrollIndicator={false}
-            refreshControl={
-              <RefreshControl
-                refreshing={refreshing}
-                tintColor={THEME.primary}
-                colors={[THEME.primary]}
-                onRefresh={() => {
-                  setRefreshing(true);
-                  fetchStores(0, false);
+                onPress={() => {
+                  setCategorySlug('');
+                  setSubTypes([]);
                 }}
-              />
-            }
-            onEndReachedThreshold={0.4}
-            onEndReached={() => {
-              if (!loading && !loadingMore && stores.length < totalCount) {
-                fetchStores(stores.length, true);
-              }
-            }}
-            ListEmptyComponent={
-              <View style={styles.centerBox}>
-                <View style={styles.emptyIconCircle}>
-                  <Ionicons name="search-outline" size={30} color={THEME.primary} />
-                </View>
-                <Text style={styles.emptyTitle}>Không tìm thấy quán phù hợp</Text>
-                <Text style={styles.mutedText}>
-                  Thử đổi từ khóa khác hoặc bỏ bớt bộ lọc danh mục nhé.
-                </Text>
-                <TouchableOpacity
-                  onPress={() => router.push('/(tabs)/add')}
-                  activeOpacity={0.85}
-                >
+                activeOpacity={0.85}
+              >
+                {categorySlug === '' ? (
                   <LinearGradient
                     colors={[THEME.primaryStart, THEME.primaryEnd]}
                     start={{ x: 0, y: 0 }}
                     end={{ x: 1, y: 0 }}
-                    style={styles.centerBtn}
+                    style={[styles.chip, styles.chipActive]}
                   >
-                    <Text style={styles.centerBtnText}>Đề xuất quán mới</Text>
+                    <Ionicons name="grid" size={15} color="#FFFFFF" />
+                    <Text style={styles.chipTextActive}>Tất cả</Text>
                   </LinearGradient>
+                ) : (
+                  <View style={styles.chip}>
+                    <Ionicons name="grid-outline" size={15} color={THEME.primary} />
+                    <Text style={styles.chipText}>Tất cả</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+
+              {categories.map((cat) => {
+                const active = categorySlug === cat.slug;
+                return (
+                  <TouchableOpacity
+                    key={cat.id}
+                    onPress={() => {
+                      setCategorySlug(cat.slug);
+                      setSubTypes([]);
+                    }}
+                    activeOpacity={0.85}
+                  >
+                    {active ? (
+                      <LinearGradient
+                        colors={[THEME.primaryStart, THEME.primaryEnd]}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
+                        style={[styles.chip, styles.chipActive]}
+                      >
+                        <Text style={styles.chipEmoji}>{getCategoryEmoji(cat.icon)}</Text>
+                        <Text style={styles.chipTextActive}>{cat.name}</Text>
+                      </LinearGradient>
+                    ) : (
+                      <View style={styles.chip}>
+                        <Text style={styles.chipEmoji}>{getCategoryEmoji(cat.icon)}</Text>
+                        <Text style={styles.chipText}>{cat.name}</Text>
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            {currentSubs.length > 0 && activeCategory && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.chipsScrollSub}
+              >
+                <TouchableOpacity
+                  style={[styles.chipSub, subTypes.length === 0 && styles.chipSubActive]}
+                  onPress={() => setSubTypes([])}
+                >
+                  <Text
+                    style={[
+                      styles.chipSubText,
+                      subTypes.length === 0 && styles.chipSubTextActive,
+                    ]}
+                  >
+                    Tất cả {activeCategory.name}
+                  </Text>
+                </TouchableOpacity>
+                {currentSubs.map((sc) => {
+                  const active = subTypes.length === 1 && subTypes[0] === sc.slug;
+                  return (
+                    <TouchableOpacity
+                      key={sc.id}
+                      style={[styles.chipSub, active && styles.chipSubActive]}
+                      onPress={() => setSubTypes([sc.slug])}
+                    >
+                      <Text
+                        style={[styles.chipSubText, active && styles.chipSubTextActive]}
+                      >
+                        {getCategoryEmoji(sc.icon)} {sc.name}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+                {categorySlug === 'do-an' && (
+                  <TouchableOpacity
+                    style={[
+                      styles.chipSub,
+                      subTypes.includes('do-nuong') &&
+                        subTypes.includes('lau') &&
+                        styles.chipSubActive,
+                    ]}
+                    onPress={() => setSubTypes(['do-nuong', 'lau'])}
+                  >
+                    <Text
+                      style={[
+                        styles.chipSubText,
+                        subTypes.includes('do-nuong') &&
+                          subTypes.includes('lau') &&
+                          styles.chipSubTextActive,
+                      ]}
+                    >
+                      🔥 Nướng &amp; Lẩu
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                {categorySlug === 'vay-xinh' && (
+                  <TouchableOpacity
+                    style={[
+                      styles.chipSub,
+                      subTypes.includes('vay-xinh') &&
+                        subTypes.includes('ao-dai') &&
+                        styles.chipSubActive,
+                    ]}
+                    onPress={() => setSubTypes(['vay-xinh', 'ao-dai'])}
+                  >
+                    <Text
+                      style={[
+                        styles.chipSubText,
+                        subTypes.includes('vay-xinh') &&
+                          subTypes.includes('ao-dai') &&
+                          styles.chipSubTextActive,
+                      ]}
+                    >
+                      👗 Váy &amp; Áo dài
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </ScrollView>
+            )}
+
+            <View style={styles.sortRow}>
+              <View style={styles.countWrap}>
+                <Ionicons name="location-sharp" size={14} color={THEME.primary} />
+                <Text style={styles.countText}>
+                  {loading && stores.length === 0
+                    ? 'Đang tải...'
+                    : errorMsg
+                      ? 'Chưa thể tải'
+                      : `${totalCount} địa chỉ`}
+                </Text>
+              </View>
+              <View style={styles.sortBtns}>
+                <TouchableOpacity
+                  style={[
+                    styles.sortPill,
+                    sortBy === 'default' && styles.sortPillActive,
+                  ]}
+                  onPress={() => setSortBy('default')}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons
+                    name="star"
+                    size={12}
+                    color={sortBy === 'default' ? THEME.primary : '#B399A6'}
+                  />
+                  <Text
+                    style={[
+                      styles.sortPillText,
+                      sortBy === 'default' && styles.sortPillTextActive,
+                    ]}
+                  >
+                    Mặc định
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.sortPill,
+                    sortBy === 'distance' && gpsCoords && styles.sortPillActive,
+                  ]}
+                  onPress={handleSortDistance}
+                  disabled={locLoading}
+                  activeOpacity={0.8}
+                >
+                  {locLoading ? (
+                    <ActivityIndicator
+                      size="small"
+                      color={THEME.primary}
+                      style={styles.sortSpinner}
+                    />
+                  ) : (
+                    <Ionicons
+                      name="time-outline"
+                      size={12}
+                      color={
+                        sortBy === 'distance' && gpsCoords ? THEME.primary : '#8F7783'
+                      }
+                    />
+                  )}
+                  <Text
+                    style={[
+                      styles.sortPillText,
+                      sortBy === 'distance' && gpsCoords && styles.sortPillTextActive,
+                    ]}
+                  >
+                    Gần nhất
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.sortPill,
+                    sortBy === 'rating' && styles.sortPillActive,
+                  ]}
+                  onPress={() => setSortBy('rating')}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="star" size={12} color={THEME.accent} />
+                  <Text
+                    style={[
+                      styles.sortPillText,
+                      sortBy === 'rating' && styles.sortPillTextActive,
+                    ]}
+                  >
+                    Đánh giá cao
+                  </Text>
                 </TouchableOpacity>
               </View>
-            }
-            ListFooterComponent={
-              loadingMore ? (
-                <View style={styles.footerLoader}>
-                  <ActivityIndicator size="small" color={THEME.primary} />
-                </View>
-              ) : undefined
-            }
-          />
-        )}
+            </View>
+          </View>
 
-        {/* Modal lọc nhanh ở chính giữa màn hình - chỉ áp dụng khi bấm Áp dụng */}
-        <Modal
-          visible={filterVisible}
-          transparent
-          animationType="fade"
-          statusBarTranslucent
-          onRequestClose={() => setFilterVisible(false)}
-        >
-          <View style={styles.modalBackdrop}>
-            <Pressable
-              style={StyleSheet.absoluteFill}
-              onPress={() => setFilterVisible(false)}
-            />
-            <View style={styles.modalSheet}>
-              <ScrollView
-                showsVerticalScrollIndicator={false}
-                bounces={false}
-                contentContainerStyle={styles.modalScrollContent}
-              >
-                <View style={styles.modalHeader}>
-                  <Text style={styles.modalTitle}>Bộ lọc nhanh</Text>
+          {errorMsg ? (
+            <View style={styles.centerBox}>
+              <View style={styles.emptyIconCircle}>
+                <Ionicons
+                  name={isNetworkErr ? 'wifi-outline' : 'cloud-offline-outline'}
+                  size={32}
+                  color={THEME.primary}
+                />
+              </View>
+              <Text style={styles.errorTitle}>
+                {isNetworkErr ? 'Mất kết nối mạng' : 'Không tải được dữ liệu'}
+              </Text>
+              <Text style={styles.mutedText}>{errorMsg}</Text>
+              <TouchableOpacity onPress={handleRetry} activeOpacity={0.85}>
+                <LinearGradient
+                  colors={[THEME.primaryStart, THEME.primaryEnd]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.centerBtn}
+                >
+                  <Text style={styles.centerBtnText}>Thử lại</Text>
+                </LinearGradient>
+              </TouchableOpacity>
+            </View>
+          ) : loading && stores.length === 0 ? (
+            <View style={styles.centerBox}>
+              <ActivityIndicator size="large" color={THEME.primary} />
+              <Text style={styles.mutedText}>Đang tải danh sách quán...</Text>
+            </View>
+          ) : (
+            <FlatList
+              data={stores}
+              keyExtractor={(item) => item.id}
+              renderItem={renderStoreItem}
+              contentContainerStyle={[
+                styles.listContent,
+                stores.length === 0 && styles.listContentEmpty,
+              ]}
+              showsVerticalScrollIndicator={false}
+              refreshControl={
+                <RefreshControl
+                  refreshing={refreshing}
+                  tintColor={THEME.primary}
+                  colors={[THEME.primary]}
+                  onRefresh={() => {
+                    setRefreshing(true);
+                    if (categories.length === 0 || subcategories.length === 0) {
+                      loadCategories();
+                    }
+                    fetchStores(0, false);
+                  }}
+                />
+              }
+              onEndReachedThreshold={0.4}
+              onEndReached={() => {
+                if (!loading && !loadingMore && stores.length < totalCount) {
+                  fetchStores(stores.length, true);
+                }
+              }}
+              ListEmptyComponent={
+                <View style={styles.centerBox}>
+                  <View style={styles.emptyIconCircle}>
+                    <Ionicons name="search-outline" size={30} color={THEME.primary} />
+                  </View>
+                  <Text style={styles.emptyTitle}>Không tìm thấy quán phù hợp</Text>
+                  <Text style={styles.mutedText}>
+                    Thử đổi từ khóa khác hoặc bỏ bớt bộ lọc danh mục nhé.
+                  </Text>
                   <TouchableOpacity
-                    onPress={() => setFilterVisible(false)}
-                    hitSlop={8}
-                  >
-                    <Ionicons name="close" size={22} color={THEME.textMuted} />
-                  </TouchableOpacity>
-                </View>
-
-                <Text style={styles.modalLabel}>Sắp xếp theo</Text>
-                <View style={styles.modalRowWrap}>
-                  <TouchableOpacity
-                    style={[
-                      styles.modalChip,
-                      draftSortBy === 'default' && styles.modalChipActive,
-                    ]}
-                    onPress={() => setDraftSortBy('default')}
-                  >
-                    <Text
-                      style={[
-                        styles.modalChipText,
-                        draftSortBy === 'default' && styles.modalChipTextActive,
-                      ]}
-                    >
-                      Mặc định
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[
-                      styles.modalChip,
-                      draftSortBy === 'distance' && styles.modalChipActive,
-                    ]}
-                    onPress={() => setDraftSortBy('distance')}
-                  >
-                    <Text
-                      style={[
-                        styles.modalChipText,
-                        draftSortBy === 'distance' && styles.modalChipTextActive,
-                      ]}
-                    >
-                      Gần nhất
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[
-                      styles.modalChip,
-                      draftSortBy === 'rating' && styles.modalChipActive,
-                    ]}
-                    onPress={() => setDraftSortBy('rating')}
-                  >
-                    <Text
-                      style={[
-                        styles.modalChipText,
-                        draftSortBy === 'rating' && styles.modalChipTextActive,
-                      ]}
-                    >
-                      Đánh giá cao
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-
-                <Text style={styles.modalLabel}>Danh mục</Text>
-                <View style={styles.modalRowWrap}>
-                  <TouchableOpacity
-                    style={[
-                      styles.modalChip,
-                      draftCategorySlug === '' && styles.modalChipActive,
-                    ]}
-                    onPress={() => setDraftCategorySlug('')}
-                  >
-                    <Text
-                      style={[
-                        styles.modalChipText,
-                        draftCategorySlug === '' && styles.modalChipTextActive,
-                      ]}
-                    >
-                      Tất cả
-                    </Text>
-                  </TouchableOpacity>
-                  {categories.map((cat) => {
-                    const active = draftCategorySlug === cat.slug;
-                    return (
-                      <TouchableOpacity
-                        key={cat.id}
-                        style={[styles.modalChip, active && styles.modalChipActive]}
-                        onPress={() => setDraftCategorySlug(cat.slug)}
-                      >
-                        <Text
-                          style={[
-                            styles.modalChipText,
-                            active && styles.modalChipTextActive,
-                          ]}
-                        >
-                          {getCategoryEmoji(cat.icon)} {cat.name}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-
-                <View style={styles.modalActions}>
-                  <TouchableOpacity
-                    style={styles.modalResetBtn}
-                    onPress={handleResetFilters}
-                  >
-                    <Text style={styles.modalResetText}>Xóa bộ lọc</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={{ flex: 1 }}
-                    onPress={handleApplyFilters}
+                    onPress={() => router.push('/(tabs)/add')}
                     activeOpacity={0.85}
                   >
                     <LinearGradient
                       colors={[THEME.primaryStart, THEME.primaryEnd]}
                       start={{ x: 0, y: 0 }}
                       end={{ x: 1, y: 0 }}
-                      style={styles.modalApplyBtn}
+                      style={styles.centerBtn}
                     >
-                      <Text style={styles.modalApplyText}>Áp dụng</Text>
+                      <Text style={styles.centerBtnText}>Đề xuất quán mới</Text>
                     </LinearGradient>
                   </TouchableOpacity>
                 </View>
-              </ScrollView>
+              }
+              ListFooterComponent={
+                loadingMore ? (
+                  <View style={styles.footerLoader}>
+                    <ActivityIndicator size="small" color={THEME.primary} />
+                  </View>
+                ) : undefined
+              }
+            />
+          )}
+
+          <Modal
+            visible={filterVisible}
+            transparent
+            animationType="fade"
+            statusBarTranslucent
+            onRequestClose={() => setFilterVisible(false)}
+          >
+            <View style={styles.modalBackdrop}>
+              <Pressable
+                style={StyleSheet.absoluteFill}
+                onPress={() => setFilterVisible(false)}
+              />
+              <View style={styles.modalSheet}>
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  bounces={false}
+                  contentContainerStyle={styles.modalScrollContent}
+                >
+                  <View style={styles.modalHeader}>
+                    <Text style={styles.modalTitle}>Bộ lọc nhanh</Text>
+                    <TouchableOpacity
+                      onPress={() => setFilterVisible(false)}
+                      hitSlop={8}
+                    >
+                      <Ionicons name="close" size={22} color={THEME.textMuted} />
+                    </TouchableOpacity>
+                  </View>
+
+                  <Text style={styles.modalLabel}>Sắp xếp theo</Text>
+                  <View style={styles.modalRowWrap}>
+                    <TouchableOpacity
+                      style={[
+                        styles.modalChip,
+                        draftSortBy === 'default' && styles.modalChipActive,
+                      ]}
+                      onPress={() => setDraftSortBy('default')}
+                    >
+                      <Text
+                        style={[
+                          styles.modalChipText,
+                          draftSortBy === 'default' && styles.modalChipTextActive,
+                        ]}
+                      >
+                        Mặc định
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[
+                        styles.modalChip,
+                        draftSortBy === 'distance' && styles.modalChipActive,
+                      ]}
+                      onPress={() => setDraftSortBy('distance')}
+                    >
+                      <Text
+                        style={[
+                          styles.modalChipText,
+                          draftSortBy === 'distance' && styles.modalChipTextActive,
+                        ]}
+                      >
+                        Gần nhất
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[
+                        styles.modalChip,
+                        draftSortBy === 'rating' && styles.modalChipActive,
+                      ]}
+                      onPress={() => setDraftSortBy('rating')}
+                    >
+                      <Text
+                        style={[
+                          styles.modalChipText,
+                          draftSortBy === 'rating' && styles.modalChipTextActive,
+                        ]}
+                      >
+                        Đánh giá cao
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  <Text style={styles.modalLabel}>Danh mục</Text>
+                  <View style={styles.modalRowWrap}>
+                    <TouchableOpacity
+                      style={[
+                        styles.modalChip,
+                        draftCategorySlug === '' && styles.modalChipActive,
+                      ]}
+                      onPress={() => setDraftCategorySlug('')}
+                    >
+                      <Text
+                        style={[
+                          styles.modalChipText,
+                          draftCategorySlug === '' && styles.modalChipTextActive,
+                        ]}
+                      >
+                        Tất cả
+                      </Text>
+                    </TouchableOpacity>
+                    {categories.map((cat) => {
+                      const active = draftCategorySlug === cat.slug;
+                      return (
+                        <TouchableOpacity
+                          key={cat.id}
+                          style={[styles.modalChip, active && styles.modalChipActive]}
+                          onPress={() => setDraftCategorySlug(cat.slug)}
+                        >
+                          <Text
+                            style={[
+                              styles.modalChipText,
+                              active && styles.modalChipTextActive,
+                            ]}
+                          >
+                            {getCategoryEmoji(cat.icon)} {cat.name}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+
+                  <View style={styles.modalActions}>
+                    <TouchableOpacity
+                      style={styles.modalResetBtn}
+                      onPress={handleResetFilters}
+                    >
+                      <Text style={styles.modalResetText}>Xóa bộ lọc</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={{ flex: 1 }}
+                      onPress={handleApplyFilters}
+                      activeOpacity={0.85}
+                    >
+                      <LinearGradient
+                        colors={[THEME.primaryStart, THEME.primaryEnd]}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
+                        style={styles.modalApplyBtn}
+                      >
+                        <Text style={styles.modalApplyText}>Áp dụng</Text>
+                      </LinearGradient>
+                    </TouchableOpacity>
+                  </View>
+                </ScrollView>
+              </View>
+            </View>
+          </Modal>
+        </SafeAreaView>
+      </SakuraBackdrop>
+
+      <Modal
+        visible={loginPromptVisible}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setLoginPromptVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setLoginPromptVisible(false)}
+          />
+          <View style={styles.dialogCard}>
+            <View style={styles.dialogIconCircle}>
+              <Ionicons name="heart" size={28} color={THEME.primary} />
+            </View>
+            <Text style={styles.dialogTitle}>Chưa đăng nhập</Text>
+            <Text style={styles.dialogMessage}>
+              Đăng nhập ở tab Tài khoản để lưu quán yêu thích nhé.
+            </Text>
+            <View style={styles.dialogActions}>
+              <TouchableOpacity
+                style={styles.dialogCancelBtn}
+                onPress={() => setLoginPromptVisible(false)}
+              >
+                <Text style={styles.dialogCancelText}>Để sau</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={{ flex: 1 }}
+                activeOpacity={0.85}
+                onPress={() => {
+                  setLoginPromptVisible(false);
+                  router.push('/(tabs)/account');
+                }}
+              >
+                <LinearGradient
+                  colors={[THEME.primaryStart, THEME.primaryEnd]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.dialogConfirmBtn}
+                >
+                  <Text style={styles.dialogConfirmText}>Đăng nhập</Text>
+                </LinearGradient>
+              </TouchableOpacity>
             </View>
           </View>
-        </Modal>
-      </SafeAreaView>
-    </SakuraBackdrop>
+        </View>
+      </Modal>
+
+      <AppAlertModal
+        visible={alertState.visible}
+        type={alertState.type}
+        title={alertState.title}
+        message={alertState.message}
+        onClose={() => setAlertState((prev) => ({ ...prev, visible: false }))}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  flex: { flex: 1, backgroundColor: THEME.bg },
   safeArea: { flex: 1, backgroundColor: 'transparent' },
   header: {
     backgroundColor: 'transparent',
@@ -1413,6 +1663,13 @@ const styles = StyleSheet.create({
     color: THEME.text,
     textAlign: 'center',
   },
+  errorTitle: {
+    fontSize: 17,
+    lineHeight: 23,
+    fontWeight: '800',
+    color: THEME.text,
+    textAlign: 'center',
+  },
   centerBtn: {
     alignSelf: 'center',
     paddingVertical: 12,
@@ -1427,7 +1684,6 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
   mutedText: { fontSize: 14, lineHeight: 20, color: THEME.textMuted, textAlign: 'center' },
-  errorText: { fontSize: 14, lineHeight: 20, color: THEME.danger, textAlign: 'center' },
   footerLoader: { paddingVertical: 18, alignItems: 'center' },
   modalBackdrop: {
     flex: 1,
@@ -1525,4 +1781,41 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#FFFFFF',
   },
+  dialogCard: {
+    width: '100%',
+    maxWidth: 340,
+    backgroundColor: '#FFF9FC',
+    borderRadius: SAKURA_UI.cardRadius,
+    padding: 22,
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderColor: '#FAE4EE',
+    elevation: 10,
+    shadowColor: THEME.shadow,
+    shadowOpacity: 0.22,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 8 },
+  },
+  dialogIconCircle: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    backgroundColor: THEME.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+  dialogTitle: { fontSize: 18, fontWeight: '800', color: THEME.text, textAlign: 'center' },
+  dialogMessage: { fontSize: 14, lineHeight: 20, color: THEME.textMuted, textAlign: 'center' },
+  dialogActions: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8, width: '100%' },
+  dialogCancelBtn: {
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+    borderRadius: SAKURA_UI.pillRadius,
+    backgroundColor: THEME.surfaceAlt,
+  },
+  dialogCancelText: { fontSize: 13.5, fontWeight: '700', color: THEME.textMuted },
+  dialogConfirmBtn: { paddingVertical: 12, borderRadius: SAKURA_UI.pillRadius, alignItems: 'center' },
+  dialogConfirmText: { fontSize: 13.5, fontWeight: '700', color: '#FFFFFF' },
 });

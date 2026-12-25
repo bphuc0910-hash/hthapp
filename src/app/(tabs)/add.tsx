@@ -8,10 +8,11 @@ import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -33,6 +34,49 @@ const CATEGORIES = [
 
 const STORAGE_BUCKET = 'store-photos';
 const MAX_PHOTOS = 5;
+
+const NETWORK_ERROR_KEYWORDS = [
+  'unknownhostexception',
+  'unable to resolve host',
+  'no address associated with hostname',
+  'fetch failed',
+  'network request failed',
+  'failed to fetch',
+  'network error',
+  'authretryablefetcherror',
+  'econnreset',
+  'etimedout',
+  'timed out',
+  'timeout',
+  'socket',
+];
+
+function extractErrorInfo(err: unknown): { message?: string; name?: string } {
+  if (err instanceof Error) {
+    return { message: err.message, name: err.name };
+  }
+  if (err && typeof err === 'object') {
+    const record = err as { message?: unknown; name?: unknown };
+    return {
+      message: typeof record.message === 'string' ? record.message : undefined,
+      name: typeof record.name === 'string' ? record.name : undefined,
+    };
+  }
+  return {};
+}
+
+function getFriendlyErrorMessage(
+  raw?: string | null,
+  fallback = 'Không thực hiện được yêu cầu. Vui lòng thử lại sau.',
+  errorName?: string | null
+): string {
+  const combined = `${errorName ?? ''} ${raw ?? ''}`.toLowerCase();
+  if (NETWORK_ERROR_KEYWORDS.some((kw) => combined.includes(kw))) {
+    return 'Không có kết nối mạng. Vui lòng kiểm tra Wi-Fi hoặc 4G rồi thử lại nhé.';
+  }
+  if (!raw) return fallback;
+  return raw;
+}
 
 function base64ToUint8Array(base64: string): Uint8Array {
   const clean = base64.replace(/^data:image\/\w+;base64,/, '');
@@ -63,6 +107,11 @@ export default function AddStoreScreen() {
   const insets = useSafeAreaInsets();
   const { session } = useAuth();
 
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const formOffsetY = useRef(0);
+  const fieldOffsets = useRef<Record<string, number>>({});
+
   const [name, setName] = useState('');
   const [category, setCategory] = useState<string>(CATEGORIES[0]);
   const [address, setAddress] = useState('');
@@ -77,6 +126,7 @@ export default function AddStoreScreen() {
   const [locating, setLocating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [uploadStatus, setUploadStatus] = useState('');
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
 
   const [alertState, setAlertState] = useState<{
     visible: boolean;
@@ -87,6 +137,27 @@ export default function AddStoreScreen() {
 
   const showAlert = (type: AppAlertType, title: string, message: string) => {
     setAlertState({ visible: true, type, title, message });
+  };
+
+  useEffect(() => {
+    const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvt, () => setKeyboardOpen(true));
+    const hideSub = Keyboard.addListener(hideEvt, () => setKeyboardOpen(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+      if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+    };
+  }, []);
+
+  const scrollToField = (key: string) => {
+    if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+    scrollTimerRef.current = setTimeout(() => {
+      const fieldY = fieldOffsets.current[key] ?? 0;
+      const targetY = Math.max(formOffsetY.current + fieldY - 72, 0);
+      scrollRef.current?.scrollTo({ y: targetY, animated: true });
+    }, 180);
   };
 
   const handlePickPhotos = async () => {
@@ -155,7 +226,11 @@ export default function AddStoreScreen() {
         `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`
       );
     } catch {
-      showAlert('error', 'Không lấy được GPS', 'Vui lòng thử lại.');
+      showAlert(
+        'error',
+        'Không lấy được vị trí',
+        'Vui lòng bật GPS trên điện thoại rồi thử lại nhé.'
+      );
     } finally {
       setLocating(false);
     }
@@ -181,7 +256,13 @@ export default function AddStoreScreen() {
         .upload(filePath, bytes, { contentType, upsert: false });
 
       if (uploadError) {
-        throw new Error(`Tải ảnh ${i + 1} thất bại: ${uploadError.message}`);
+        throw new Error(
+          getFriendlyErrorMessage(
+            uploadError.message,
+            `Tải ảnh ${i + 1} thất bại. Vui lòng thử lại.`,
+            uploadError.name
+          )
+        );
       }
 
       const { data: publicData } = supabase.storage
@@ -214,6 +295,8 @@ export default function AddStoreScreen() {
       );
       return;
     }
+
+    Keyboard.dismiss();
 
     try {
       setSubmitting(true);
@@ -271,10 +354,15 @@ export default function AddStoreScreen() {
         'Cảm ơn bạn đã đóng góp địa chỉ mới cho cộng đồng HTH.'
       );
     } catch (err: unknown) {
+      const info = extractErrorInfo(err);
       showAlert(
         'error',
         'Thêm quán thất bại',
-        err instanceof Error && err.message ? err.message : 'Vui lòng thử lại.'
+        getFriendlyErrorMessage(
+          info.message,
+          'Không lưu được quán mới. Vui lòng thử lại sau.',
+          info.name
+        )
       );
     } finally {
       setSubmitting(false);
@@ -336,15 +424,17 @@ export default function AddStoreScreen() {
       <SakuraBackdrop>
         <KeyboardAvoidingView
           style={styles.transparentFlex}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior="padding"
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 12}
         >
           <ScrollView
+            ref={scrollRef}
             style={styles.container}
             contentContainerStyle={[
               styles.scrollContent,
               {
                 paddingTop: insets.top + 16,
-                paddingBottom: 20,
+                paddingBottom: keyboardOpen ? 48 : 20,
               },
             ]}
             showsVerticalScrollIndicator={false}
@@ -355,7 +445,12 @@ export default function AddStoreScreen() {
               Chia sẻ địa điểm ăn uống hoặc mua sắm chất lượng cho mọi người.
             </Text>
 
-            <View style={styles.formCard}>
+            <View
+              style={styles.formCard}
+              onLayout={(e) => {
+                formOffsetY.current = e.nativeEvent.layout.y;
+              }}
+            >
               <Text style={styles.label}>Tên quán *</Text>
               <TextInput
                 style={styles.input}
@@ -363,6 +458,10 @@ export default function AddStoreScreen() {
                 placeholderTextColor={THEME.textMuted}
                 value={name}
                 onChangeText={setName}
+                onLayout={(e) => {
+                  fieldOffsets.current.name = e.nativeEvent.layout.y;
+                }}
+                onFocus={() => scrollToField('name')}
               />
 
               <Text style={styles.label}>Danh mục</Text>
@@ -397,6 +496,10 @@ export default function AddStoreScreen() {
                 placeholderTextColor={THEME.textMuted}
                 value={address}
                 onChangeText={setAddress}
+                onLayout={(e) => {
+                  fieldOffsets.current.address = e.nativeEvent.layout.y;
+                }}
+                onFocus={() => scrollToField('address')}
               />
 
               <Text style={styles.label}>Khoảng giá</Text>
@@ -406,6 +509,10 @@ export default function AddStoreScreen() {
                 placeholderTextColor={THEME.textMuted}
                 value={priceRange}
                 onChangeText={setPriceRange}
+                onLayout={(e) => {
+                  fieldOffsets.current.priceRange = e.nativeEvent.layout.y;
+                }}
+                onFocus={() => scrollToField('priceRange')}
               />
 
               <Text style={styles.label}>Ghi chú / món nổi bật</Text>
@@ -417,6 +524,10 @@ export default function AddStoreScreen() {
                 onChangeText={setDescription}
                 multiline
                 numberOfLines={3}
+                onLayout={(e) => {
+                  fieldOffsets.current.description = e.nativeEvent.layout.y;
+                }}
+                onFocus={() => scrollToField('description')}
               />
 
               <View style={styles.photoHeaderRow}>
@@ -481,11 +592,14 @@ export default function AddStoreScreen() {
                   style={[styles.submitBtn, submitting && styles.submitBtnDisabled]}
                 >
                   {submitting ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
+                    <View style={styles.submitLoadingRow}>
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                      <Text style={styles.submitBtnText}>
+                        {uploadStatus || 'Đang lưu...'}
+                      </Text>
+                    </View>
                   ) : (
-                    <Text style={styles.submitBtnText}>
-                      {uploadStatus || 'Lưu quán mới'}
-                    </Text>
+                    <Text style={styles.submitBtnText}>Lưu quán mới</Text>
                   )}
                 </LinearGradient>
               </Pressable>
@@ -668,5 +782,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
   },
   submitBtnDisabled: { opacity: 0.7 },
+  submitLoadingRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   submitBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
 });

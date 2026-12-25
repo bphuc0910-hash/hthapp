@@ -4,7 +4,7 @@
     "slug": "tim-quan-app",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/app-icon.png",
+    "icon": "./assets/images/icon.png",
     "scheme": "timquanapp",
     "userInterfaceStyle": "light",
     "ios": {
@@ -13,9 +13,10 @@
     },
     "android": {
       "package": "dev.pages.hoangthuhuong.timquan",
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
-        "backgroundColor": "#FFF7E2",
-        "foregroundImage": "./assets/images/app-icon-foreground.png"
+        "backgroundColor": "#FFF7ED",
+        "foregroundImage": "./assets/images/icon.png"
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
@@ -33,9 +34,13 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#FFF7E2",
-          "image": "./assets/images/app-icon-foreground.png",
-          "imageWidth": 136
+          "backgroundColor": "#FFF7ED",
+          "image": "./assets/images/icon.png",
+          "imageWidth": 136,
+          "dark": {
+            "image": "./assets/images/icon.png",
+            "backgroundColor": "#FFF7ED"
+          }
         }
       ],
       [

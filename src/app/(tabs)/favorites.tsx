@@ -25,6 +25,53 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+const NETWORK_ERROR_KEYWORDS = [
+  'unknownhostexception',
+  'unable to resolve host',
+  'no address associated with hostname',
+  'fetch failed',
+  'network request failed',
+  'failed to fetch',
+  'network error',
+  'authretryablefetcherror',
+  'econnreset',
+  'etimedout',
+  'timed out',
+  'timeout',
+  'socket',
+];
+
+function extractErrorInfo(err: unknown): { message?: string; name?: string } {
+  if (err instanceof Error) {
+    return { message: err.message, name: err.name };
+  }
+  if (err && typeof err === 'object') {
+    const record = err as { message?: unknown; name?: unknown };
+    return {
+      message: typeof record.message === 'string' ? record.message : undefined,
+      name: typeof record.name === 'string' ? record.name : undefined,
+    };
+  }
+  return {};
+}
+
+function isNetworkErrorMessage(raw?: string | null, errorName?: string | null): boolean {
+  const combined = `${errorName ?? ''} ${raw ?? ''}`.toLowerCase();
+  return NETWORK_ERROR_KEYWORDS.some((kw) => combined.includes(kw));
+}
+
+function getFriendlyErrorMessage(
+  raw?: string | null,
+  fallback = 'Không tải được danh sách quán yêu thích. Vui lòng thử lại sau.',
+  errorName?: string | null
+): string {
+  if (isNetworkErrorMessage(raw, errorName)) {
+    return 'Không có kết nối mạng. Vui lòng kiểm tra Wi-Fi hoặc 4G rồi thử lại nhé.';
+  }
+  if (!raw) return fallback;
+  return raw;
+}
+
 export default function FavoritesScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -32,15 +79,22 @@ export default function FavoritesScreen() {
 
   const [stores, setStores] = useState<Store[]>([]);
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isNetworkErr, setIsNetworkErr] = useState(false);
 
   const loadFavorites = useCallback(async () => {
     if (!supabase || !session?.user?.id) {
       setStores([]);
+      setErrorMsg(null);
+      setIsNetworkErr(false);
       return;
     }
 
     try {
       setLoading(true);
+      setErrorMsg(null);
+      setIsNetworkErr(false);
+
       const { data: favRows, error: favError } = await supabase
         .from('favorites')
         .select('store_id')
@@ -64,6 +118,10 @@ export default function FavoritesScreen() {
 
       if (storeError) throw storeError;
       setStores((storeRows as Store[]) ?? []);
+    } catch (err: unknown) {
+      const info = extractErrorInfo(err);
+      setIsNetworkErr(isNetworkErrorMessage(info.message, info.name));
+      setErrorMsg(getFriendlyErrorMessage(info.message, undefined, info.name));
     } finally {
       setLoading(false);
     }
@@ -124,12 +182,50 @@ export default function FavoritesScreen() {
       <SakuraBackdrop>
         <View style={[styles.header, { paddingTop: insets.top + 14 }]}>
           <Text style={styles.headerTitle}>Quán yêu thích</Text>
-          <Text style={styles.headerCount}>{stores.length} địa chỉ</Text>
+          <Text style={styles.headerCount}>
+            {loading
+              ? 'Đang tải...'
+              : errorMsg
+                ? 'Chưa thể tải'
+                : `${stores.length} địa chỉ`}
+          </Text>
         </View>
 
         {loading ? (
           <View style={styles.loaderWrap}>
             <ActivityIndicator size="large" color={THEME.primary} />
+          </View>
+        ) : errorMsg ? (
+          <View style={styles.errorWrap}>
+            <View style={styles.card}>
+              <View style={styles.iconCircle}>
+                <Ionicons
+                  name={isNetworkErr ? 'wifi-outline' : 'cloud-offline-outline'}
+                  size={34}
+                  color={THEME.primary}
+                />
+              </View>
+              <Text style={styles.title}>
+                {isNetworkErr ? 'Mất kết nối mạng' : 'Không tải được dữ liệu'}
+              </Text>
+              <Text style={styles.subtitle}>{errorMsg}</Text>
+              <Pressable
+                style={({ pressed }) => [
+                  pressed && { opacity: 0.9, transform: [{ scale: 0.98 }] },
+                ]}
+                onPress={loadFavorites}
+              >
+                <LinearGradient
+                  colors={[THEME.primaryStart, THEME.primaryEnd]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.primaryBtn}
+                >
+                  <Ionicons name="refresh-outline" size={18} color="#FFFFFF" />
+                  <Text style={styles.primaryBtnText}>Thử lại</Text>
+                </LinearGradient>
+              </Pressable>
+            </View>
           </View>
         ) : (
           <FlatList
@@ -236,6 +332,13 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 22, fontWeight: '800', color: THEME.text },
   headerCount: { fontSize: 13, fontWeight: '700', color: THEME.primary },
   loaderWrap: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  errorWrap: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingBottom: 24,
+  },
   listContent: {
     paddingHorizontal: 16,
     paddingTop: 4,

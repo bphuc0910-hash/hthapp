@@ -7,10 +7,11 @@ import { supabase } from '@/lib/supabase';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -24,16 +25,63 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type AuthMode = 'login' | 'register';
 
+const NETWORK_ERROR_KEYWORDS = [
+  'unknownhostexception',
+  'unable to resolve host',
+  'no address associated with hostname',
+  'fetch failed',
+  'network request failed',
+  'failed to fetch',
+  'network error',
+  'authretryablefetcherror',
+  'econnreset',
+  'etimedout',
+  'timed out',
+  'timeout',
+  'socket',
+];
+
+function extractErrorInfo(err: unknown): { message?: string; name?: string } {
+  if (err instanceof Error) {
+    return { message: err.message, name: err.name };
+  }
+  if (err && typeof err === 'object') {
+    const record = err as { message?: unknown; name?: unknown };
+    return {
+      message: typeof record.message === 'string' ? record.message : undefined,
+      name: typeof record.name === 'string' ? record.name : undefined,
+    };
+  }
+  return {};
+}
+
+function getFriendlyErrorMessage(
+  raw?: string | null,
+  fallback = 'Đã xảy ra lỗi. Vui lòng thử lại sau.',
+  errorName?: string | null
+): string {
+  const combined = `${errorName ?? ''} ${raw ?? ''}`.toLowerCase();
+  if (NETWORK_ERROR_KEYWORDS.some((kw) => combined.includes(kw))) {
+    return 'Không có kết nối mạng. Vui lòng kiểm tra Wi-Fi hoặc 4G rồi thử lại nhé.';
+  }
+  if (!raw) return fallback;
+  return raw;
+}
+
 export default function AccountScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { session, signOut } = useAuth();
+
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [mode, setMode] = useState<AuthMode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [changePasswordVisible, setChangePasswordVisible] = useState(false);
 
   const [alertState, setAlertState] = useState<{
@@ -47,6 +95,25 @@ export default function AccountScreen() {
     setAlertState({ visible: true, type, title, message });
   };
 
+  useEffect(() => {
+    const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvt, () => setKeyboardOpen(true));
+    const hideSub = Keyboard.addListener(hideEvt, () => setKeyboardOpen(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+      if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+    };
+  }, []);
+
+  const handleFocusInput = () => {
+    if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+    scrollTimerRef.current = setTimeout(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    }, 180);
+  };
+
   const handleAuthSubmit = async () => {
     if (!supabase) {
       showAlert('error', 'Lỗi cấu hình', 'Chưa cấu hình kết nối Supabase.');
@@ -57,6 +124,8 @@ export default function AccountScreen() {
       showAlert('warning', 'Thiếu thông tin', 'Vui lòng nhập đầy đủ email và mật khẩu.');
       return;
     }
+
+    Keyboard.dismiss();
 
     try {
       setLoading(true);
@@ -77,7 +146,15 @@ export default function AccountScreen() {
               'Tài khoản và mật khẩu không chính xác vui lòng kiểm tra lại.'
             );
           } else {
-            showAlert('error', 'Không thể đăng nhập', error.message);
+            showAlert(
+              'error',
+              'Không thể đăng nhập',
+              getFriendlyErrorMessage(
+                error.message,
+                'Không thể đăng nhập. Vui lòng thử lại sau.',
+                error.name
+              )
+            );
           }
           return;
         }
@@ -88,7 +165,15 @@ export default function AccountScreen() {
           password,
         });
         if (error) {
-          showAlert('error', 'Đăng ký thất bại', error.message);
+          showAlert(
+            'error',
+            'Đăng ký thất bại',
+            getFriendlyErrorMessage(
+              error.message,
+              'Đăng ký thất bại. Vui lòng thử lại sau.',
+              error.name
+            )
+          );
           return;
         }
         if (data.session) {
@@ -98,23 +183,57 @@ export default function AccountScreen() {
         showAlert('success', 'Đăng ký thành công', 'Hãy kiểm tra email xác nhận nếu có.');
         setMode('login');
       }
+    } catch (err: unknown) {
+      const info = extractErrorInfo(err);
+      showAlert(
+        'error',
+        mode === 'login' ? 'Không thể đăng nhập' : 'Đăng ký thất bại',
+        getFriendlyErrorMessage(info.message, undefined, info.name)
+      );
     } finally {
       setLoading(false);
     }
   };
 
   const handleForgotPassword = async () => {
-    if (!supabase) return;
+    if (!supabase) {
+      showAlert('error', 'Lỗi cấu hình', 'Chưa cấu hình kết nối Supabase.');
+      return;
+    }
     const cleanEmail = email.trim();
     if (!cleanEmail) {
       showAlert('warning', 'Nhập email trước', 'Vui lòng nhập email đặt lại mật khẩu.');
       return;
     }
+
+    Keyboard.dismiss();
     setLoading(true);
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail);
-      if (error) showAlert('error', 'Thất bại', error.message);
-      else showAlert('success', 'Đã gửi email', 'Vui lòng kiểm tra hộp thư.');
+      if (error) {
+        showAlert(
+          'error',
+          'Thất bại',
+          getFriendlyErrorMessage(
+            error.message,
+            'Không gửi được email đặt lại mật khẩu. Vui lòng thử lại sau.',
+            error.name
+          )
+        );
+      } else {
+        showAlert('success', 'Đã gửi email', 'Vui lòng kiểm tra hộp thư.');
+      }
+    } catch (err: unknown) {
+      const info = extractErrorInfo(err);
+      showAlert(
+        'error',
+        'Thất bại',
+        getFriendlyErrorMessage(
+          info.message,
+          'Không gửi được email đặt lại mật khẩu. Vui lòng thử lại sau.',
+          info.name
+        )
+      );
     } finally {
       setLoading(false);
     }
@@ -125,6 +244,17 @@ export default function AccountScreen() {
     try {
       await signOut();
       showAlert('info', 'Đã đăng xuất', 'Hẹn gặp lại bạn ở lần tiếp theo.');
+    } catch (err: unknown) {
+      const info = extractErrorInfo(err);
+      showAlert(
+        'error',
+        'Đăng xuất thất bại',
+        getFriendlyErrorMessage(
+          info.message,
+          'Không đăng xuất được. Vui lòng thử lại sau.',
+          info.name
+        )
+      );
     } finally {
       setLoading(false);
     }
@@ -134,16 +264,18 @@ export default function AccountScreen() {
     <View style={styles.flex}>
       <SakuraBackdrop>
         <KeyboardAvoidingView
-          style={styles.flex}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.transparentFlex}
+          behavior="padding"
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 12}
         >
           <ScrollView
+            ref={scrollRef}
             style={styles.container}
             contentContainerStyle={[
               styles.scrollContent,
               {
                 paddingTop: insets.top + 20,
-                paddingBottom: 20,
+                paddingBottom: keyboardOpen ? 48 : 20,
               },
             ]}
             showsVerticalScrollIndicator={false}
@@ -236,6 +368,7 @@ export default function AccountScreen() {
                     autoCapitalize="none"
                     value={email}
                     onChangeText={setEmail}
+                    onFocus={handleFocusInput}
                   />
                 </View>
 
@@ -250,6 +383,7 @@ export default function AccountScreen() {
                     autoCapitalize="none"
                     value={password}
                     onChangeText={setPassword}
+                    onFocus={handleFocusInput}
                   />
                   <Pressable onPress={() => setShowPassword((prev) => !prev)} hitSlop={8}>
                     <Ionicons
@@ -310,6 +444,7 @@ export default function AccountScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1, backgroundColor: THEME.bg },
+  transparentFlex: { flex: 1 },
   container: { flex: 1 },
   scrollContent: {
     flexGrow: 1,
