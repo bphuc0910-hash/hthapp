@@ -21,6 +21,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   FlatList,
   Image,
   Linking,
@@ -92,6 +93,9 @@ export default function HomeScreen() {
 
   const fetchReqIdRef = useRef(0);
   const manualGpsRef = useRef(false);
+  const gpsCoordsRef = useRef<{ lat: number; lng: number } | null>(null);
+  const userPickedSortRef = useRef(false);
+  const appStateRef = useRef(AppState.currentState);
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [subcategories, setSubcategories] = useState<Subcategory[]>([]);
@@ -131,6 +135,17 @@ export default function HomeScreen() {
     []
   );
 
+  const applyGpsCoords = useCallback(
+    (coords: { lat: number; lng: number }, autoSortNearest: boolean) => {
+      gpsCoordsRef.current = coords;
+      setGpsCoords(coords);
+      if (autoSortNearest && !userPickedSortRef.current) {
+        setSortBy('distance');
+      }
+    },
+    []
+  );
+
   const subTypesKey = subTypes.join(',');
 
   useEffect(() => {
@@ -164,24 +179,27 @@ export default function HomeScreen() {
     loadCategories();
   }, [loadCategories]);
 
-  // Tự động lấy tọa độ ở nền ngay khi mở app để hiện số km trên thẻ quán
+  // Tự động lấy tọa độ khi mở app hoặc khi quay lại từ Cài đặt và tự xếp quán gần nhất
   useEffect(() => {
     let cancelled = false;
 
-    const loadLocationSilently = async () => {
+    const syncLocation = async (askPermission: boolean) => {
       try {
         let perm = await Location.getForegroundPermissionsAsync();
-        if (perm.status !== 'granted' && perm.canAskAgain) {
+        if (perm.status !== 'granted' && askPermission && perm.canAskAgain) {
           perm = await Location.requestForegroundPermissionsAsync();
         }
         if (perm.status !== 'granted' || cancelled) return;
 
         const lastKnown = await Location.getLastKnownPositionAsync();
         if (lastKnown && !cancelled && !manualGpsRef.current) {
-          setGpsCoords({
-            lat: Number(lastKnown.coords.latitude.toFixed(6)),
-            lng: Number(lastKnown.coords.longitude.toFixed(6)),
-          });
+          applyGpsCoords(
+            {
+              lat: Number(lastKnown.coords.latitude.toFixed(6)),
+              lng: Number(lastKnown.coords.longitude.toFixed(6)),
+            },
+            true
+          );
         }
 
         const current = await Location.getCurrentPositionAsync({
@@ -196,21 +214,39 @@ export default function HomeScreen() {
           Math.abs(current.coords.longitude - prev.longitude) > 0.001;
 
         if (moved) {
-          setGpsCoords({
-            lat: Number(current.coords.latitude.toFixed(6)),
-            lng: Number(current.coords.longitude.toFixed(6)),
-          });
+          applyGpsCoords(
+            {
+              lat: Number(current.coords.latitude.toFixed(6)),
+              lng: Number(current.coords.longitude.toFixed(6)),
+            },
+            true
+          );
         }
       } catch {
-        // Im lặng khi mới mở app (tránh bật popup nếu chưa bật GPS)
+        // Im lặng khi mới mở app (tránh bật popup nếu người dùng chưa bật GPS)
       }
     };
 
-    loadLocationSilently();
+    syncLocation(true);
+
+    const sub = AppState.addEventListener('change', (nextState) => {
+      const prevState = appStateRef.current;
+      appStateRef.current = nextState;
+      if (
+        (prevState === 'inactive' || prevState === 'background') &&
+        nextState === 'active' &&
+        !gpsCoordsRef.current &&
+        !manualGpsRef.current
+      ) {
+        syncLocation(false);
+      }
+    });
+
     return () => {
       cancelled = true;
+      sub.remove();
     };
-  }, []);
+  }, [applyGpsCoords]);
 
   const fetchStores = useCallback(
     async (offset: number, append: boolean) => {
@@ -312,6 +348,7 @@ export default function HomeScreen() {
         lng: Number(pos.coords.longitude.toFixed(6)),
       };
       manualGpsRef.current = true;
+      gpsCoordsRef.current = coords;
       setGpsCoords(coords);
       return { ok: true, coords };
     } catch {
@@ -322,6 +359,7 @@ export default function HomeScreen() {
   };
 
   const handleUseGps = async () => {
+    userPickedSortRef.current = true;
     const result = await fetchCurrentGpsCoords();
     if (!result.ok) {
       if (result.reason === 'denied') {
@@ -343,6 +381,7 @@ export default function HomeScreen() {
   };
 
   const handleSortDistance = () => {
+    userPickedSortRef.current = true;
     if (!gpsCoords) {
       handleUseGps();
       return;
@@ -360,6 +399,7 @@ export default function HomeScreen() {
     const nextCategory = draftCategorySlug;
     const nextSort = draftSortBy;
 
+    userPickedSortRef.current = true;
     setFilterVisible(false);
 
     if (nextCategory !== categorySlug) {
@@ -394,6 +434,7 @@ export default function HomeScreen() {
   };
 
   const handleResetFilters = () => {
+    userPickedSortRef.current = true;
     setKeyword('');
     setCategorySlug('');
     setSubTypes([]);
@@ -836,7 +877,10 @@ export default function HomeScreen() {
                     styles.sortPill,
                     sortBy === 'default' && styles.sortPillActive,
                   ]}
-                  onPress={() => setSortBy('default')}
+                  onPress={() => {
+                    userPickedSortRef.current = true;
+                    setSortBy('default');
+                  }}
                   activeOpacity={0.8}
                 >
                   <Ionicons
@@ -891,7 +935,10 @@ export default function HomeScreen() {
                     styles.sortPill,
                     sortBy === 'rating' && styles.sortPillActive,
                   ]}
-                  onPress={() => setSortBy('rating')}
+                  onPress={() => {
+                    userPickedSortRef.current = true;
+                    setSortBy('rating');
+                  }}
                   activeOpacity={0.8}
                 >
                   <Ionicons name="star" size={12} color={THEME.accent} />

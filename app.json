@@ -4,7 +4,7 @@
     "slug": "tim-quan-app",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "icon": "./assets/images/app-icon.png",
     "scheme": "timquanapp",
     "userInterfaceStyle": "light",
     "ios": {
@@ -15,8 +15,8 @@
       "package": "dev.pages.hoangthuhuong.timquan",
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
-        "backgroundColor": "#FFF7ED",
-        "foregroundImage": "./assets/images/icon.png"
+        "backgroundColor": "#FFF7E2",
+        "foregroundImage": "./assets/images/app-icon-foreground.png"
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [

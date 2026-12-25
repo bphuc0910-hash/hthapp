@@ -243,7 +243,7 @@ export default function AccountScreen() {
     setLoading(true);
     try {
       await signOut();
-      showAlert('info', 'Đã đăng xuất', 'Hẹn gặp lại bạn ở lần tiếp theo.');
+      router.replace('/(tabs)');
     } catch (err: unknown) {
       const info = extractErrorInfo(err);
       showAlert(
@@ -305,13 +305,24 @@ export default function AccountScreen() {
                 <Pressable
                   style={styles.secondaryBtn}
                   onPress={() => setChangePasswordVisible(true)}
+                  disabled={loading}
                 >
                   <Ionicons name="key-outline" size={18} color={THEME.primary} />
                   <Text style={styles.secondaryBtnText}>Đổi mật khẩu</Text>
                 </Pressable>
-                <Pressable style={styles.logoutBtn} onPress={handleSignOut}>
-                  <Ionicons name="log-out-outline" size={18} color={THEME.danger} />
-                  <Text style={styles.logoutBtnText}>Đăng xuất</Text>
+                <Pressable
+                  style={[styles.logoutBtn, loading && styles.logoutBtnDisabled]}
+                  onPress={handleSignOut}
+                  disabled={loading}
+                >
+                  {loading ? (
+                    <ActivityIndicator size="small" color={THEME.danger} />
+                  ) : (
+                    <>
+                      <Ionicons name="log-out-outline" size={18} color={THEME.danger} />
+                      <Text style={styles.logoutBtnText}>Đăng xuất</Text>
+                    </>
+                  )}
                 </Pressable>
               </View>
             ) : (
@@ -580,5 +591,6 @@ const styles = StyleSheet.create({
     borderRadius: SAKURA_UI.pillRadius,
     backgroundColor: THEME.dangerSoft,
   },
+  logoutBtnDisabled: { opacity: 0.7 },
   logoutBtnText: { color: THEME.danger, fontSize: 14, fontWeight: '700' },
 });
